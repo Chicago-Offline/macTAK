@@ -133,19 +133,20 @@ KML/KMZ, GPX, shapefile, GeoJSON import/export (GDAL-backed via the engine's `fo
 - **CoT stays in Swift.** CoT files go through the Swift CoT model (`MacTAKCot`, G3.4a) and the marker and route importers (G3.9d, G3.10a). They are kept across launches by the StateSaver port (G3.9a). The kernel's `gov.tak.api.cot` remains a test oracle, not a runtime path.
 - **Dropped from the first plan:** the Swift↔C++ bridge, the `ImportedContent` model, `SpatiaLiteDB` and a `PersistenceCoordinator` in Swift (the engine's store persists overlays, and StateSaver persists map items), and PKCS#12 data-package signing (5.5 doesn't sign data packages; the certificates a package carries are already imported by G3.2b).
 
-**Milestones.** Each one ports the named 5.5 classes and is planned in `../dev/g4/NOTES.md` before its code lands, in lettered PRs as in G3:
+**Milestones (G4.0–G4.8).** Each one ports the named 5.5 classes and is planned in `../dev/g4/NOTES.md` before its code lands, in lettered PRs as in G3:
 
 - **G4.0 — the plan:** `../dev/g4/NOTES.md`, which covers 5.5's import flow read at the pin, the facade calls, the fixtures (one file per format plus a mission package, under `dev/g2/fixtures`), and the gates.
 - **G4.1 — the import pipeline:**
   - Runtime import on the facade: `EngineBridge` adds and removes a file in the live map's feature store on the GL thread, persisted across launches. Today, files are only attached at startup through `MapConfig.layers`.
   - The Swift port of `ImportResolver`, `ImportResolverCallbackRegistry`, the resolver list in `ImportFilesTask.GetKernelSorters`' order, and 5.5's overlays directory layout.
-  - The Import Manager: File › Import, drag and drop onto the map, and progress and result notices as 5.5 shows them.
+  - The Import Manager with 5.5's four sources (Local SD, Gallery, KML Network Link, HTTP URL), its strategy prompt, and its progress and result notices. Gallery lands with G4.7's JPEG resolver.
   - Imported files under the Overlay Manager's File Overlays (G3.11).
   - Gates: a CI leg that imports a fixture into the running map, and `make test-gdal-network` over the import path.
 - **G4.2 — OGR overlays:**
   - Ports of `ImportKMLResolver` (with KMZ), `ImportGPXResolver`/`ImportGPXRouteResolver`, `ImportSHPResolver`/`ImportSHPZResolver`, `ImportGeoJsonResolver`/`ImportGeoJsonZResolver` and `ImportGMLResolver`/`ImportGMLZResolver` (#168).
   - GeoPackage through `GeoPackageImportResolver` and 5.5's `GeoPackageImporter`, which keeps its own store.
   - 5.5's `*SpatialDb` content types for each format.
+  - 5.5's feature details and editing for imported overlays.
   - Gate: a CI pixel gate per format family (`make test-render`).
 - **G4.3 — FalconView DRW and LPT:** ports of `ImportDRWResolver` and `ImportLPTResolver`, with `FalconViewFeatureDataSource` registered behind the facade. Gate: a CI pixel gate.
 - **G4.4 — elevation and tiles:**
@@ -158,7 +159,11 @@ KML/KMZ, GPX, shapefile, GeoJSON import/export (GDAL-backed via the engine's `fo
   - Mission-package export, as 5.5's data-package tool builds it.
   - Gate: a CI round-trip that exports a package, imports it, and checks the items match.
 - **G4.6 — user icon sets:** `ImportUserIconSetResolver` and a Swift port of `UserIconDatabase`, with 5.5's five default sets bundled and offered in the Point Dropper (G3.9b). Gate: a CI pixel gate.
-- **The exit run (`make g4-exit`):** scripted with the app's `--exit-script` as G3's was. The app imports the fixture set from a clean start, including one mission package with every format, and must show the same overlays, items and elevation that ATAK 5.5 shows for the same files. The owner watches it pass.
+- **G4.7 — the rest of 5.5's resolvers:** imagery (layers, GRG, tilesets, KMZ packages), JPEG with the Gallery source, video files, TXT/XML, contact CSV, SQLite, prefs, certificates and support info. APK and INFZ files are matched and refused with a reason, since macOS can't install Android plugins (G6, item 6).
+- **G4.8 — export:** 5.5's `ExporterManager` from the Overlay Manager's multi-select Export: KML, KMZ, SHP, GPX and mission packages. Gate: a CI round trip per format.
+- **The exit run (`make g4-exit`):** scripted with the app's `--exit-script` as G3's was. The app imports the fixture set from a clean start, including one mission package with every format, and must show the same overlays, items and elevation that ATAK 5.5 shows for the same files. The reference comes from ATAK-CIV 5.5.1.10, built from the pin and run in an Android emulator under VMPal. The owner watches it pass.
+
+G4 follows ATAK (owner, 2026-11-29): where 5.5 has a behaviour, G4 ports it rather than a subset, and departs only where macOS can't do what Android does.
 
 ## G5 — First deployable core client (2–4 mo)
 

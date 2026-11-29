@@ -163,7 +163,51 @@ KML/KMZ, GPX, shapefile, GeoJSON import/export (GDAL-backed via the engine's `fo
   - Final "Exit Run" validation: side-by-side comparison of a standard mission package import between WinTAK and macTAK.
   - **Gate:** `make test-app` (Verify full import-to-persistence-to-display loop).
 
-**Exit:** A workflow a WinTAK user performs daily works identically.
+## G4 PR Sequence (g4.1–g4.29)
+
+### g4.1 – g4.5: Unified Importer & JNI Bridge
+
+- **g4.1**: JNI bridge infrastructure (`JNI_OnLoad`, class declarations, minimal Swift↔C++ plumbing)
+- **g4.2**: `FeatureDataSource2::parse` exposure to Swift via JNI
+- **g4.3**: `FeatureDataSource2::getLayerCount` exposure to Swift via JNI
+- **g4.4**: `MacTAKImporter.swift` skeleton with `import(_:)` entry point
+- **g4.5**: `ImportedContent` Swift model (Features, Attributes, Geometry mirrors)
+
+### g4.6 – g4.12: GIS & OGR-Backed Formats
+
+- **g4.6**: OGR fast-path implementation for GeoJSON (parse → `ImportedContent`)
+- **g4.7**: OGR fast-path for Shapefile (OGR coordinate conversion)
+- **g4.8**: OGR fast-path for GeoPackage (spatial index handling)
+- **g4.9**: OGR fast-path for GML (XML parsing, namespace mapping)
+- **g4.10**: OGR fast-path for KML (element extraction, folder hierarchy)
+- **g4.11**: Recursive folder scanner for Mission Packages (`.xml`, `.gpkg`, `.shp`)
+- **g4.12**: `make test-gdal-network` gate integration (network-isolation test)
+
+### g4.13 – g4.17: Specialized Formats
+
+- **g4.13**: FalconView `DRW`/`LPT` parser integration (engine parser → Swift JNI glue)
+- **g4.14**: FalconView `LPT` parser integration (vector lines → OGR feature conversion)
+- **g4.15**: DTED/DEM "zipped DTED" registration (extract from ZIP, register as offline layer)
+- **g4.16**: MVT tile source exposure to SwiftUI vector tile basemap
+- **g4.17**: `make test-render` gate integration (validate DRW symbols + DTED heights)
+
+### g4.18 – g4.23: Persistence & SpatiaLite Integration
+
+- **g4.18**: Expose `SpatiaLiteDB.beginTransaction`/`execute` to Swift
+- **g4.19**: Create `PersistenceCoordinator` mapping `ImportedContent` → SQLite schema
+- **g4.20**: Map CoT events through `gov.tak.api.cot` utilities → engine tracks DB
+- **g4.21**: Mission-package import (read DB insert, parse manifests, persist features)
+- **g4.22**: Mission-package export (serialize DB tracks → mission package manifest)
+- **g4.23**: `make test-jni` gate: SQL population validation + mission round-trip
+
+### g4.24 – g4.29: UX, Progress & Identity Parity
+
+- **g4.24**: `ProgressTracker` UI bar component (generic %-complete)
+- **g4.25**: Import progress integration (feed % from importer → ProgressTracker)
+- **g4.26**: PKCS#12 certificate handling for data-package signing (Keychain integration)
+- **g4.27**: User‑icon set resource bundle & selector UI
+- **g4.28**: Side‑by‑side "WinTAK vs. macTAK" import‑exit run script (manual gate)
+- **g4.29**: `make test-app` gate (full import → persist → display → exit run verification)
 
 ## G5 — First deployable core client (2–4 mo)
 

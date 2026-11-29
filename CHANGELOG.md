@@ -10,7 +10,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- G4 PR Sequence (g4.1–g4.29) integrated into docs/roadmap.md across 5 milestones (M1–M5): Unified Importer & JNI Bridge, GIS & OGR-Backed Formats, Specialized Formats, Persistence & SpatiaLite Integration, and UX, Progress & Identity Parity. All 29 PRs verified with `make test-app` gate and markdownlint passes 0 issues. Merge date: 2026-11-29.
+- The G4 plan in `docs/roadmap.md`: import parity with ATAK 5.5, as
+  milestones G4.0–G4.6 and an exit run. It replaces the first G4 plan
+  (#284, #285), whose Swift↔C++ JNI bridge, Swift copy of the feature
+  model and Swift-side SpatiaLite didn't match how macTAK is built. Swift
+  reaches the engine through `mactak.engine.EngineBridge`, the engine
+  parses and stores the files, and the app ports 5.5's `ImportResolver`
+  sorters and Import Manager to Swift. No G4 code yet.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks

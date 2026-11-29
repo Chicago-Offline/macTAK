@@ -125,89 +125,40 @@ KML/KMZ, GPX, shapefile, GeoJSON import/export (GDAL-backed via the engine's `fo
 - mission packages;
 - CoT files.
 
-**Engine Capability Audit & Strategy:**
+**How G4 fits macTAK (revised 2026-11-29).** The first G4 plan (#284, #285) assumed a new Swift↔C++ JNI bridge, a Swift copy of the engine's feature model, and SpatiaLite driven from Swift. None of that matches how macTAK is built, so G4 follows the G3 split instead ([atak-feature-coverage.md](atak-feature-coverage.md) §The app-layer decision):
 
-- **Plug-and-Play (Native Engine Support):** Identified KML, GPX, GeoJSON, Shapefile, GeoPackage, GML, DTED/DEM, MVT/MBTiles, and FalconView (DRW/LPT) as natively supported by the C++ engine parsers (OGR, DTED, FalconView).
-- **Shared Library Support:** CoT handling is identified as a Shared Library (Java) dependency (`gov.tak.api.cot`) rather than a C++ engine feature.
-- **Importer Architecture:** The Swift `MacTAKImporter` will function as a high-level orchestrator. It will wrap existing engine `parse` methods (bridged via JNI) and bridge to the shared CoT utilities to provide a unified "Import" experience.
+- **Swift reaches the engine only through `mactak.engine.EngineBridge`**, the narrow JVM facade, over the JNI that G2 and G3 already use (`CJavaBoot`, `MacTAKCore/JNI.swift`). The engine's natives bring their own `JNI_OnLoad`. G4 adds calls to the facade; it adds no new bridge.
+- **The engine parses and stores the files, as on Android.** OGR (`OgrFeatureDataSource`), FalconView (`FalconViewFeatureDataSource`, over mdbtools), MVT, DTED (`DtedElevationSource`) and MBTiles are takkernel's, already in macTAK's build. Overlays are kept in the engine's `PersistentDataSourceFeatureDataStore3`, which G1's `LayerStore` and the map's startup `MapConfig.layers` path already use. Swift gets no copy of features, attributes or geometry.
+- **The app layer is ported to Swift from 5.5's Java.** The import logic is 5.5's `ImportResolver` and its sorters (`importfiles/sort/Import*Sort.java`), which match a file, move it into place and hand it to the right content handler, plus the Import Manager (`importfiles/ui`). Since 5.5 wins over any plan, the import pipeline is a port of those classes, not a new `MacTAKImporter` design.
+- **CoT stays in Swift.** CoT files go through the Swift CoT model (`MacTAKCot`, G3.4a) and the marker and route importers (G3.9d, G3.10a). They are kept across launches by the StateSaver port (G3.9a). The kernel's `gov.tak.api.cot` remains a test oracle, not a runtime path.
+- **Dropped from the first plan:** the Swift↔C++ bridge, the `ImportedContent` model, `SpatiaLiteDB` and a `PersistenceCoordinator` in Swift (the engine's store persists overlays, and StateSaver persists map items), and PKCS#12 data-package signing (5.5 doesn't sign data packages; the certificates a package carries are already imported by G3.2b).
 
-**Implementation Breakdown:**
+**Milestones.** Each one ports the named 5.5 classes and is planned in `../dev/g4/NOTES.md` before its code lands, in lettered PRs as in G3:
 
-- **M1: Unified Importer & JNI Bridge**
-  - Expose `FeatureDataSource2::parse` and `FeatureDataSource2::getLayerCount` to Swift via JNI.
-  - Create `MacTAKImporter.swift` as the primary entry point for all file-based imports.
-  - Define `ImportedContent` Swift model to mirror engine-side `Content` structures (Features, Attributes, Geometry).
-  - **Gate:** `make test-jni` (Verify JNI bridge handles `FeatureDataSource2` output without memory leaks).
-
-- **M2: GIS & OGR-Backed Formats**
-  - Implement "Fast Path" for OGR-compatible formats (GeoJSON, Shapefile, GeoPackage, GML, KML).
-  - Integrate engine-side `OGR_Content` parsing for these formats.
-  - Build a recursive folder scanner for Mission Packages to identify and batch-import files.
-  - **Gate:** `make test-gdal-network` (Verify OGR-backed imports do not trigger unauthorized network requests).
-
-- **M3: Specialized Formats (FalconView, DTED, MVT)**
-  - Integrate FalconView `DRW`/`LPT` handling via the engine's FalconView parser.
-  - Implement DTED/DEM "Offline Elevation" registration (extracting/registering from zipped DTED).
-  - Expose `MVT` tiles as basemap/vector tile sources via the engine's `MobileImageryRasterLayer2` and `MVTFeatureDataSource`.
-  - **Gate:** `make test-render` (Verify correct rendering of FalconView symbology and DTED heights).
-
-- **M4: Persistence & SpatiaLite Integration**
-  - Expose `SpatiaLiteDB` methods (`beginTransaction`, `execute`) to Swift.
-  - Implement a `PersistenceCoordinator` to map `ImportedContent` to the `PersistentDataSourceFeatureDataStore2` schema.
-  - Map CoT events through the Java-based `gov.tak.api.cot` utilities and persist to the engine's tracks DB.
-  - **Gate:** `make test-jni` (Verify SQL population through the SpatiaLite proxy).
-
-- **M5: UX, Progress & Identity Parity**
-  - Implement `ProgressTracker` for real-time UI feedback during large imports.
-  - Integrate PKCS#12 certificate handling for data packages (Keychain integration).
-  - Final "Exit Run" validation: side-by-side comparison of a standard mission package import between WinTAK and macTAK.
-  - **Gate:** `make test-app` (Verify full import-to-persistence-to-display loop).
-
-## G4 PR Sequence (g4.1–g4.29)
-
-### g4.1 – g4.5: Unified Importer & JNI Bridge
-
-- **g4.1**: JNI bridge infrastructure (`JNI_OnLoad`, class declarations, minimal Swift↔C++ plumbing)
-- **g4.2**: `FeatureDataSource2::parse` exposure to Swift via JNI
-- **g4.3**: `FeatureDataSource2::getLayerCount` exposure to Swift via JNI
-- **g4.4**: `MacTAKImporter.swift` skeleton with `import(_:)` entry point
-- **g4.5**: `ImportedContent` Swift model (Features, Attributes, Geometry mirrors)
-
-### g4.6 – g4.12: GIS & OGR-Backed Formats
-
-- **g4.6**: OGR fast-path implementation for GeoJSON (parse → `ImportedContent`)
-- **g4.7**: OGR fast-path for Shapefile (OGR coordinate conversion)
-- **g4.8**: OGR fast-path for GeoPackage (spatial index handling)
-- **g4.9**: OGR fast-path for GML (XML parsing, namespace mapping)
-- **g4.10**: OGR fast-path for KML (element extraction, folder hierarchy)
-- **g4.11**: Recursive folder scanner for Mission Packages (`.xml`, `.gpkg`, `.shp`)
-- **g4.12**: `make test-gdal-network` gate integration (network-isolation test)
-
-### g4.13 – g4.17: Specialized Formats
-
-- **g4.13**: FalconView `DRW`/`LPT` parser integration (engine parser → Swift JNI glue)
-- **g4.14**: FalconView `LPT` parser integration (vector lines → OGR feature conversion)
-- **g4.15**: DTED/DEM "zipped DTED" registration (extract from ZIP, register as offline layer)
-- **g4.16**: MVT tile source exposure to SwiftUI vector tile basemap
-- **g4.17**: `make test-render` gate integration (validate DRW symbols + DTED heights)
-
-### g4.18 – g4.23: Persistence & SpatiaLite Integration
-
-- **g4.18**: Expose `SpatiaLiteDB.beginTransaction`/`execute` to Swift
-- **g4.19**: Create `PersistenceCoordinator` mapping `ImportedContent` → SQLite schema
-- **g4.20**: Map CoT events through `gov.tak.api.cot` utilities → engine tracks DB
-- **g4.21**: Mission-package import (read DB insert, parse manifests, persist features)
-- **g4.22**: Mission-package export (serialize DB tracks → mission package manifest)
-- **g4.23**: `make test-jni` gate: SQL population validation + mission round-trip
-
-### g4.24 – g4.29: UX, Progress & Identity Parity
-
-- **g4.24**: `ProgressTracker` UI bar component (generic %-complete)
-- **g4.25**: Import progress integration (feed % from importer → ProgressTracker)
-- **g4.26**: PKCS#12 certificate handling for data-package signing (Keychain integration)
-- **g4.27**: User‑icon set resource bundle & selector UI
-- **g4.28**: Side‑by‑side "WinTAK vs. macTAK" import‑exit run script (manual gate)
-- **g4.29**: `make test-app` gate (full import → persist → display → exit run verification)
+- **G4.0 — the plan:** `dev/g4/NOTES.md`, which covers 5.5's import flow read at the pin, the facade calls, the fixtures (one file per format plus a mission package, under `dev/g2/fixtures`), and the gates.
+- **G4.1 — the import pipeline:**
+  - Runtime import on the facade: `EngineBridge` adds and removes a file in the live map's feature store on the GL thread, persisted across launches. Today, files are only attached at startup through `MapConfig.layers`.
+  - The Swift port of `ImportResolver`, the sorter chain in `ImportFilesTask`'s order, and 5.5's overlays directory layout.
+  - The Import Manager: File › Import, drag and drop onto the map, and progress and result notices as 5.5 shows them.
+  - Imported files under the Overlay Manager's File Overlays (G3.11).
+  - Gates: a CI leg that imports a fixture into the running map, and `make test-gdal-network` over the import path.
+- **G4.2 — OGR overlays:**
+  - Ports of `ImportKMLSort`/`ImportKMZSort`, `ImportGPXSort`, `ImportSHPSort`/`ImportSHPZSort`, `ImportGeoJsonSort`/`ImportGeoJsonZSort` and `ImportGMLSort`/`ImportGMLZSort` (#168).
+  - GeoPackage through takkernel's `GeoPackageImportResolver`.
+  - 5.5's `*SpatialDb` content types for each format.
+  - Gate: a CI pixel gate per format family (`make test-render`).
+- **G4.3 — FalconView DRW and LPT:** ports of `ImportDRWSort` and `ImportLPTSort`, with `FalconViewFeatureDataSource` registered behind the facade. Gate: a CI pixel gate.
+- **G4.4 — elevation and tiles:**
+  - Zipped DTED through `ImportDTEDZSort` (v1 `.zip`, v2 `.dpk`), unpacked into 5.5's DTED directory and served by `DtedElevationSource`, as G2's `ElevationSources` serves DTED today.
+  - MVT through `ImportMVTSort` and `MvtSpatialDb`.
+  - Gates: an elevation-at-point check and a pixel gate.
+- **G4.5 — CoT files and mission packages:**
+  - `ImportCotSort` into the Swift CoT model.
+  - Mission packages through `ImportMissionPackageSort` and 5.5's extractor and manifest. G3.2b's `DataPackage.swift` grows from server connections to every entry, each sent through the sorter chain.
+  - Mission-package export, as 5.5's data-package tool builds it.
+  - Gate: a CI round-trip that exports a package, imports it, and checks the items match.
+- **G4.6 — user icon sets:** `ImportUserIconSetSort` and a Swift port of `UserIconDatabase`, with icon sets offered in the Point Dropper (G3.9b). Gate: a CI pixel gate.
+- **The exit run (`make g4-exit`):** scripted with the app's `--exit-script` as G3's was. The app imports the fixture set from a clean start, including one mission package with every format, and must show the same overlays, items and elevation that ATAK 5.5 shows for the same files. The owner watches it pass.
 
 ## G5 — First deployable core client (2–4 mo)
 

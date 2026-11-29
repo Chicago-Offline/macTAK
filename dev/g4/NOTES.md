@@ -22,7 +22,8 @@ Decided before this plan:
   (`OgrFeatureDataSource`), FalconView (`FalconViewFeatureDataSource`,
   over mdbtools), MVT, GeoPackage (`GeoPackageFeatureDataStore2`) and
   DTED (`DtedElevationSource`) are takkernel's and already in macTAK's
-  build. Swift gets no copy of features, attributes or geometry.
+  build (the bundled GDAL still lacks the GML and MVT drivers; §What
+  macTAK has now). Swift gets no copy of features, attributes or geometry.
 - **The roadmap rewrite of 2026-11-29** (#286). It dropped the first G4
   plan's Swift↔C++ bridge, `ImportedContent`, Swift-side SpatiaLite and
   data-package signing.
@@ -142,10 +143,20 @@ the app.
 - The map attaches files only at startup, through `MapConfig.layers` and
   `LaunchConfig`.
 - DTED elevation through G2's `ElevationSources`.
-- GML back with schema downloads and `.gfs` writing off (#168). The
-  GeoJSON crs-link fetch is closed (#167). The formats are trimmed to
-  5.5's set (#156). `make test-gdal-network` checks that OGR opens make
-  no network requests.
+- GDAL kept offline: its HTTP client refuses every request, so a
+  GeoJSON `crs` link can't fetch (#167, fixed). `make test-gdal-network`
+  checks that OGR opens make no network requests.
+- The bundled GDAL (`dev/deps/gdal-drivers.txt`) and the engine's open
+  allowlist (`dev/g1/jni-extra/mactak_gdal.cpp`) don't match 5.5's
+  formats yet:
+  - **No GML driver.** #168 (GML with schema downloads and `.gfs`
+    writing off) was closed as deferred to its milestone, not done.
+  - **No MVT driver.** 5.5 reads `.mvt` and `.mbtiles` through the
+    engine's `MVTFeatureDataSource` over GDAL's MVT driver.
+  - **FlatGeobuf is still built and allowed.** #156, which drops it,
+    was also closed as deferred.
+
+  G4.2a and G4.4b fix these.
 - Data-package import for server connections (G3.2b, `DataPackage.swift`).
 - The CoT model, marker and route importers, and StateSaver (G3.4a,
   G3.9, G3.10).
@@ -233,6 +244,10 @@ Each PR appends its as-built section here, as in G3.
   - SHP and SHPZ;
   - GeoJSON(Z) and GML(Z);
   - KMZ.
+  - GDAL to 5.5's set: the GML driver built and allowed, with schema
+    downloads and `.gfs` writing off (#168, reopened when G4.2a starts), and FlatGeobuf
+    dropped (#156, likewise). Both changes go into `gdal-drivers.txt`
+    and `mactak_gdal.cpp`'s allowlist.
   - Gate: a pixel gate per family, and `make test-gdal-network` extended
     to imports.
 - **b `g4/geopackage`.** `GeoPackageImportResolver` with
@@ -256,7 +271,8 @@ behind the facade. Gate: a pixel gate.
   `DTEDZCallback`: cells unpacked into `DTED/` and served as G2 serves
   DTED today. Gate: the elevation at a known point after the import.
 - **b `g4/mvt`.** `ImportMVTResolver` for `.mvt` and `.mbtiles`, through
-  the MVT content source. Gate: a pixel gate.
+  the MVT content source. GDAL's MVT driver is built and allowed for
+  it, and `make test-gdal-network` covers it. Gate: a pixel gate.
 
 #### G4.5, CoT and mission packages
 

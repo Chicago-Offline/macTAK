@@ -125,7 +125,45 @@ KML/KMZ, GPX, shapefile, GeoJSON import/export (GDAL-backed via the engine's `fo
 - mission packages;
 - CoT files.
 
-The format-detection spec for all of them is in takkernel's `gov.tak.api.importfiles` resolvers (2026-11-13; `../dev/g1/NOTES.md` §G1.19 for the layer formats). **Exit:** a workflow a WinTAK user performs daily works identically.
+**Engine Capability Audit & Strategy:**
+
+- **Plug-and-Play (Native Engine Support):** Identified KML, GPX, GeoJSON, Shapefile, GeoPackage, GML, DTED/DEM, MVT/MBTiles, and FalconView (DRW/LPT) as natively supported by the C++ engine parsers (OGR, DTED, FalconView).
+- **Shared Library Support:** CoT handling is identified as a Shared Library (Java) dependency (`gov.tak.api.cot`) rather than a C++ engine feature.
+- **Importer Architecture:** The Swift `MacTAKImporter` will function as a high-level orchestrator. It will wrap existing engine `parse` methods (bridged via JNI) and bridge to the shared CoT utilities to provide a unified "Import" experience.
+
+**Implementation Breakdown:**
+
+- **M1: Unified Importer & JNI Bridge**
+  - Expose `FeatureDataSource2::parse` and `FeatureDataSource2::getLayerCount` to Swift via JNI.
+  - Create `MacTAKImporter.swift` as the primary entry point for all file-based imports.
+  - Define `ImportedContent` Swift model to mirror engine-side `Content` structures (Features, Attributes, Geometry).
+  - **Gate:** `make test-jni` (Verify JNI bridge handles `FeatureDataSource2` output without memory leaks).
+
+- **M2: GIS & OGR-Backed Formats**
+  - Implement "Fast Path" for OGR-compatible formats (GeoJSON, Shapefile, GeoPackage, GML, KML).
+  - Integrate engine-side `OGR_Content` parsing for these formats.
+  - Build a recursive folder scanner for Mission Packages to identify and batch-import files.
+  - **Gate:** `make test-gdal-network` (Verify OGR-backed imports do not trigger unauthorized network requests).
+
+- **M3: Specialized Formats (FalconView, DTED, MVT)**
+  - Integrate FalconView `DRW`/`LPT` handling via the engine's FalconView parser.
+  - Implement DTED/DEM "Offline Elevation" registration (extracting/registering from zipped DTED).
+  - Expose `MVT` tiles as basemap/vector tile sources via the engine's `MobileImageryRasterLayer2` and `MVTFeatureDataSource`.
+  - **Gate:** `make test-render` (Verify correct rendering of FalconView symbology and DTED heights).
+
+- **M4: Persistence & SpatiaLite Integration**
+  - Expose `SpatiaLiteDB` methods (`beginTransaction`, `execute`) to Swift.
+  - Implement a `PersistenceCoordinator` to map `ImportedContent` to the `PersistentDataSourceFeatureDataStore2` schema.
+  - Map CoT events through the Java-based `gov.tak.api.cot` utilities and persist to the engine's tracks DB.
+  - **Gate:** `make test-jni` (Verify SQL population through the SpatiaLite proxy).
+
+- **M5: UX, Progress & Identity Parity**
+  - Implement `ProgressTracker` for real-time UI feedback during large imports.
+  - Integrate PKCS#12 certificate handling for data packages (Keychain integration).
+  - Final "Exit Run" validation: side-by-side comparison of a standard mission package import between WinTAK and macTAK.
+  - **Gate:** `make test-app` (Verify full import-to-persistence-to-display loop).
+
+**Exit:** A workflow a WinTAK user performs daily works identically.
 
 ## G5 — First deployable core client (2–4 mo)
 

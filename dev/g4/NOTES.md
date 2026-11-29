@@ -347,7 +347,7 @@ Each resolver is ported with its matching rules and destination, in
 #### The exit
 
 - **a `g4/exit-fixtures`.** One file per resolver, plus a mission
-  package that holds one of each (§Open questions), checked in with
+  package that holds one of each (§Fixtures), checked in with
   their licences.
 - **b `g4/exit-reference`.** ATAK-CIV 5.5.1.10 built from the pin. The
   owner adds an Android emulator to VMPal (File › Add Phone or Tablet…,
@@ -360,18 +360,19 @@ Each resolver is ported with its matching rules and destination, in
   from a clean start and checks the result against b's record.
 - Then a docs PR closes G4.
 
-### Open questions
+### Fixtures
 
-G4 follows 5.5, so its scope isn't open. One question remains, about
-the tests rather than the behaviour:
+5.5 supports DRW, LPT and MVT but has no tests or sample files for them,
+and DRW/LPT are Access databases that mdbtools can read but not write.
+macTAK still gates them in each PR (owner, 2026-11-29), so it needs one
+real file of each:
 
-- **Where do the DRW, LPT and MVT fixtures come from?** Upstream has
-  none in the repo, and DRW/LPT are Access databases that mdbtools can
-  read but not write. Proposed: I look for public samples with a known
-  licence and bring the options to the owner before checking any in.
-  MVT tiles can be generated from a GeoJSON fixture with an open tool.
-  The owner may have DRW or LPT files of their own that could be used
-  instead.
+- **DRW and LPT:** public samples with a known licence, found in
+  G4.3's PR. The owner picks among them before any is checked in.
+- **MVT:** tiles generated from an existing GeoJSON fixture with an open
+  tool, in G4.4b's PR.
+
+The exit's fixture set (§The exit, a) reuses these.
 
 ### Not in G4
 

@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- G4 PR Sequence (g4.1–g4.29) integrated into docs/roadmap.md across 5 milestones (M1–M5): Unified Importer & JNI Bridge, GIS & OGR-Backed Formats, Specialized Formats, Persistence & SpatiaLite Integration, and UX, Progress & Identity Parity. All 29 PRs verified with `make test-app` gate and markdownlint passes 0 issues. Merge date: 2026-11-29.
+
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks
   "Are you sure you want to clear chat history?" (Yes / No), then removes

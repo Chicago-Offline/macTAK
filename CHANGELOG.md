@@ -15,8 +15,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (#284, #285), whose Swift↔C++ JNI bridge, Swift copy of the feature
   model and Swift-side SpatiaLite didn't match how macTAK is built. Swift
   reaches the engine through `mactak.engine.EngineBridge`, the engine
-  parses and stores the files, and the app ports 5.5's `ImportResolver`
-  sorters and Import Manager to Swift. No G4 code yet.
+  parses and stores the files, and the app ports 5.5's import resolvers
+  and Import Manager to Swift. No G4 code yet.
+- The G4 plan, `dev/g4/NOTES.md` (G4.0): 5.5's import flow read at the
+  pin, macTAK's starting point, the milestones' PRs and gates, and four
+  open questions for the owner. Reading 5.5 showed that its live import
+  API is takkernel `shared`'s `gov.tak.api.importfiles` resolvers; the
+  app's `Import*Sort` classes are deprecated. The roadmap now names the
+  resolvers.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks

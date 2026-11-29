@@ -1,0 +1,312 @@
+# G4 — data and import parity, rung 1
+
+G4 lets the app import files the way ATAK 5.5 does. That covers 5.5's
+vector overlays (KML/KMZ, GPX, shapefile, GeoJSON, GML, GeoPackage), its
+FalconView DRW and LPT files, MVT tiles, zipped DTED, mission packages,
+CoT files and user icon sets. **Exit:** from a clean start, the app
+imports a fixed set of these files and shows the same overlays, items
+and elevation that ATAK 5.5 shows for the same files
+(`docs/roadmap.md` G4).
+
+## The plan (proposed 2026-11-29, awaiting the owner)
+
+Decided before this plan:
+
+- **The app-layer decision** (`docs/atak-feature-coverage.md` §The
+  app-layer decision). ATAK's app code, including what 5.5 moved into
+  takkernel's `shared` module, is ported to Swift with the Java as the
+  spec. Swift reaches the engine only through `mactak.engine.EngineBridge`.
+- **The engine parses and stores the files, as on Android.** OGR
+  (`OgrFeatureDataSource`), FalconView (`FalconViewFeatureDataSource`,
+  over mdbtools), MVT, GeoPackage (`GeoPackageFeatureDataStore2`) and
+  DTED (`DtedElevationSource`) are takkernel's and already in macTAK's
+  build. Swift gets no copy of features, attributes or geometry.
+- **The roadmap rewrite of 2026-11-29** (#286). It dropped the first G4
+  plan's Swift↔C++ bridge, `ImportedContent`, Swift-side SpatiaLite and
+  data-package signing.
+- **The exit compares against ATAK 5.5, not WinTAK** (owner,
+  2026-11-29).
+
+### What 5.5 does (read at the pin)
+
+The 5.5 app and kernel were read at `atak-civ` `9f6893d` from `src/`'s
+git objects (`git -C src show 9f6893d:<path>`). Findings come from
+reading the code, not from running it.
+
+**1. The resolvers moved to the kernel.** 5.5 deprecates the app's
+`importfiles/sort/Import*Sort` classes (removal at 5.8). It replaces
+them with `gov.tak.api.importfiles.ImportResolver` and its subclasses in
+`takkernel/shared`:
+`ImportKMLResolver`, `ImportGPXResolver`, `ImportGPXRouteResolver`,
+`ImportSHPResolver`, `ImportSHPZResolver`, `ImportGeoJsonResolver`,
+`ImportGeoJsonZResolver`, `ImportGMLResolver`, `ImportGMLZResolver`,
+`ImportDRWResolver`, `ImportLPTResolver`, `ImportMVTResolver`,
+`ImportDTEDResolver`, `ImportDTEDZResolver` (v1 `.zip`, v2 `.dpk`),
+`ImportCotResolver`, `ImportMissionPackageResolver` (v1, v2),
+`ImportUserIconSetResolver`, `ImportTXTResolver`,
+`ImportAlternateContactResolver`, `ImportLayersResolver` and
+`GeoPackageImportResolver`. These are what macTAK ports. The `*Sort`
+classes are read only for behaviour that the kernel resolvers leave to
+the app.
+
+**2. A resolver matches, sorts, then notifies.**
+
+- `match(file)`: by extension, then most resolvers sniff the content
+  (`<kml`, a zip entry ending `.dt0`–`.dt3` with no `MANIFEST/`, and so
+  on).
+- `beginImport(file, flags)`: copies, moves or leaves the file in place
+  under the resolver's destination directory. `IMPORT_COPY` beats
+  `IMPORT_MOVE`, which beats `IMPORT_INPLACE`. A failed move falls back
+  to a copy. `getDestinationPath` appends the extension when the name
+  lacks it.
+- `onFileSorted`: sends a `FileSortedNotification` (content type, MIME
+  type, source and destination URIs, flags) to the file-sorted
+  listeners, then calls the import listeners.
+- Other flags: `SHOW_NOTIFICATIONS`, `ZOOM_TO_FILE` and `HIDE_FILE`.
+- Format-specific work hangs off listeners that
+  `ImportResolverCallbackRegistry` attaches per resolver class:
+  - `CotCallback` on `ImportCotResolver`;
+  - `GPXRouteCallback` on `ImportGPXResolver`;
+  - `UserIconSetCallback`;
+  - `MissionPackageCallback` (match and begin-import);
+  - `DTEDZCallback` (begin-import and file-sorted);
+  - `AlternateContactCallback`.
+
+**3. The order matters.**
+
+- `ImportFilesTask.GetKernelSorters` builds the list in a fixed order:
+  KML, alternate contact, CoT, DRW, DTED, DTEDZ v1/v2, GeoJSON(Z),
+  GML(Z), GPX, GPX route, LPT, MVT (`.mvt`, `.mbtiles`), prefs,
+  SHP(Z), mission package v1/v2 (strict), user icon set, TXT (`.txt`,
+  `.xml`), then dynamically registered resolvers (GeoPackage is one),
+  then the layers resolver, then the not-yet-ported legacy ones.
+- Last of all comes a non-strict mission-package resolver, so a zip
+  with no manifest is imported as a mission package.
+- `ImportFileTask` (one file) collects every resolver that matches and
+  lets each trim the set (`filterFoundResolvers`). If more than one is
+  left and `FlagPromptOnMultipleMatch` is set, the user picks. If none
+  matches, the user is told the file is unknown.
+- `ImportFilesTask.sort` (a directory) walks it recursively and doesn't
+  overwrite a file already at its destination.
+
+**4. One feature store for the vector overlays.**
+
+- `WktMapComponent` opens one `PersistentDataSourceFeatureDataStore3`
+  at `Databases/spatial2.sqlite`, with `OgrFeatureDataSource.metadataEnabled`
+  set. It wraps the store in one `FeatureLayer3` ("Spatial Database"),
+  which sits in the `VECTOR_OVERLAYS` render stack.
+- It registers a content source per type: KML, SHP, GPX, GML, GeoJSON,
+  FalconView LPT and DRW, and MVT. Each content source pairs a
+  `*SpatialDb` importer with a `*ContentResolver`.
+- At startup it refreshes the store, drops invalid entries, and rescans
+  the `overlays` directory (`OverlaysScanner`). A file is kept there and
+  re-read, not copied into the database.
+- **GeoPackage is separate:** `GeopackageMapComponent` and
+  `GeoPackageImporter` use `GeoPackageFeatureDataStore2` with an import
+  database of their own.
+
+**5. Where files go.**
+
+- Vector overlays go under `overlays/` and DTED under `DTED/`.
+- Mission packages go under `tools/datapackage/`, then are extracted,
+  and each entry is sorted again.
+- User icon sets go into `UserIconDatabase` (`iconsets.sqlite`). 5.5
+  also ships five default sets in `assets/iconsets`.
+
+**6. The Import Manager** (`importfiles/ui/ImportManagerView`).
+
+- It offers four sources: Local SD, Gallery, KML Network Link and HTTP
+  URL.
+- It asks for a strategy (copy, move or use in place), with "remember
+  this choice".
+- It posts a notification for each stage: "Attempting to copy",
+  "finished import" with tap-to-zoom, and the failure and unknown-file
+  dialogs.
+- Imported overlays appear in the Overlay Manager under File Overlays.
+
+### What macTAK has now
+
+- `LayerStore` (G1, `dev/g1/headless`): OGR into a
+  `PersistentDataSourceFeatureDataStore3`.
+- The map attaches files only at startup, through `MapConfig.layers` and
+  `LaunchConfig`.
+- DTED elevation through G2's `ElevationSources`.
+- GML back with schema downloads and `.gfs` writing off (#168). The
+  GeoJSON crs-link fetch is closed (#167). The formats are trimmed to
+  5.5's set (#156). `make test-gdal-network` checks that OGR opens make
+  no network requests.
+- Data-package import for server connections (G3.2b, `DataPackage.swift`).
+- The CoT model, marker and route importers, and StateSaver (G3.4a,
+  G3.9, G3.10).
+- The Overlay Manager tree (G3.11), whose File Overlays node is still
+  empty.
+- The app keeps its databases under `Application Support/macTAK/`. G4
+  puts 5.5's `atak/` layout there: `overlays/`, `DTED/`,
+  `Databases/spatial2.sqlite`, `tools/datapackage/`.
+
+### Milestones
+
+| Milestone | What | Gate |
+|---|---|---|
+| **G4.1** | the import pipeline: the overlay store behind the facade, the resolver port, the Import Manager | a fixture imported at runtime draws, survives a relaunch, and is gone when removed (CI pixel gate); resolver rule tests; hand check |
+| G4.2 | OGR overlays: KML/KMZ, GPX (with GPX routes), SHP(Z), GeoJSON(Z), GML(Z); GeoPackage | a pixel gate per format family; `make test-gdal-network` over the import path |
+| G4.3 | FalconView DRW and LPT | a pixel gate |
+| G4.4 | elevation and tiles: DTED cells and zipped DTED; MVT (`.mvt`, `.mbtiles`) | elevation at a point after import; an MVT pixel gate |
+| G4.5 | CoT files; mission packages, import and export | a CoT file's marker on the map; an export → import round trip in CI |
+| G4.6 | user icon sets, with 5.5's five default sets | an icon-set point's pixels (CI) |
+| Exit | `make g4-exit`: the fixture set imported from a clean start, compared with ATAK 5.5 | overlays, items and elevation match 5.5's for the same files; the owner watches |
+
+### The PRs
+
+Each PR appends its as-built section here, as in G3.
+
+#### G4.1, the import pipeline
+
+- **a `g4/overlay-store`.** The facade opens 5.5's store:
+  - one `PersistentDataSourceFeatureDataStore3` at
+    `Databases/spatial2.sqlite`, with OGR metadata on;
+  - one `FeatureLayer3`;
+  - the content types registered as `WktMapComponent` registers them.
+  - `EngineBridge` gains add, remove and list calls for overlays,
+    keyed by file. Each is made on the GL thread.
+  - At startup the store is refreshed and `overlays/` is rescanned, as
+    `fullScan` does.
+  - The app stops passing `MapConfig.layers`; the G2 harness keeps it.
+  - Gate: a CI render step adds a fixture at runtime and checks its
+    pixels, relaunches and checks them again, then removes it and
+    checks they're gone.
+- **b `g4/import-resolvers`.** The Swift port of
+  `gov.tak.api.importfiles.ImportResolver`:
+  - flags, listeners, copy/move/in-place, destination paths;
+  - `ImportResolverCallbackRegistry`;
+  - `GetKernelSorters`' order;
+  - `ImportFileTask`'s match, trim and prompt;
+  - `ImportFilesTask`'s recursive sort.
+  - KML is the first format through it, as it is first in 5.5's list.
+  - The content handler for vector overlays hands the sorted file to
+    G4.1a's store.
+  - Gate: tests of 5.5's rules (order, precedence, extension appending,
+    no overwrite in a directory sort), and a KML import through the
+    whole chain.
+- **c `g4/import-manager`.** The app side:
+  - File › Import… for 5.5's Local SD source.
+  - Drag and drop onto the map, a macOS addition with the same path.
+  - The strategy prompt with "remember this choice".
+  - 5.5's notices: started, finished with zoom to file, failed, unknown
+    file.
+  - The Overlay Manager's File Overlays: show and hide, go to, delete.
+  - Gate: a CI pixel gate for a hidden overlay, and the owner's hand
+    check.
+
+#### G4.2, OGR overlays
+
+- **a `g4/ogr-resolvers`.** The rest of the OGR resolvers, each with its
+  content sniffing as 5.5 has it:
+  - GPX and GPX route; `GPXRouteCallback` makes G3.10 routes;
+  - SHP and SHPZ;
+  - GeoJSON(Z) and GML(Z);
+  - KMZ.
+  - Gate: a pixel gate per family, and `make test-gdal-network` extended
+    to imports.
+- **b `g4/geopackage`.** `GeoPackageImportResolver` with
+  `GeoPackageImporter`'s own store and import database, shown as 5.5
+  shows them. Gate: a pixel gate.
+
+#### G4.3, FalconView
+
+**`g4/falconview`:** `ImportDRWResolver` and
+`ImportLPTResolver`, with `FalconViewFeatureDataSource` registered
+behind the facade. Gate: a pixel gate.
+
+#### G4.4, elevation and tiles
+
+- **a `g4/dted`.** `ImportDTEDResolver` and `ImportDTEDZResolver` with
+  `DTEDZCallback`: cells unpacked into `DTED/` and served as G2 serves
+  DTED today. Gate: the elevation at a known point after the import.
+- **b `g4/mvt`.** `ImportMVTResolver` for `.mvt` and `.mbtiles`, through
+  the MVT content source. Gate: a pixel gate.
+
+#### G4.5, CoT and mission packages
+
+- **a `g4/cot-files`.** `ImportCotResolver` with `CotCallback`: the
+  event goes through the Swift CoT model and the G3 importers, as if
+  received. Gate: a file's marker on the map (CI).
+- **b `g4/mission-package-import`.** `ImportMissionPackageResolver` (v1
+  with no manifest, v2 with `MANIFEST/manifest.xml`) and 5.5's
+  extractor; each entry goes through the resolvers. G3.2b's
+  `DataPackage.swift` becomes the handler for prefs and certificates
+  inside a package. Gate: the fixture package's contents all land.
+- **c `g4/mission-package-export`.** 5.5's data-package export of
+  chosen items and files, with a manifest. Gate: export → import round
+  trip in CI.
+
+#### G4.6, user icon sets
+
+**`g4/icon-sets`:** `ImportUserIconSetResolver`,
+`UserIconSetCallback` and a Swift port of `UserIconDatabase`, with 5.5's
+five default sets bundled and offered in the Point Dropper (G3.9b).
+Gate: an icon-set point's pixels (CI).
+
+#### The exit
+
+- **a `g4/exit-fixtures`.** One file per format, plus a mission package
+  that holds one of each (§Open questions, 3), and the 5.5 reference.
+- **b `g4/exit-run`.** `make g4-exit`, scripted with the app's
+  `--exit-script` as G3's was.
+- Then a docs PR closes G4.
+
+### Open questions for the owner
+
+1. **Which Import Manager sources?**
+   - Local SD maps to File › Import…; drag and drop is added.
+   - Gallery (images) is outside G4's formats.
+   - KML Network Link and HTTP URL fetch from the network, and #167
+     shows that needs care.
+   - Proposed: Local SD and drag and drop in G4. The network sources
+     go to a later rung.
+2. **What about resolvers outside G4's formats?** 5.5's list also has:
+   - TXT, alternate contact, imagery layers, GRG and KMZ packages;
+   - tilesets, JPEG, video, APK, INFZ and SQLite;
+   - support info, prefs and certs.
+
+   A mission package can hold any of them. Proposed:
+   - G4 ports the G4 formats, plus prefs and certs, which G3.2b already
+     reads.
+   - Any other entry gets 5.5's unknown-file notice, so nothing fails
+     silently.
+   - The rest are listed for a later rung.
+3. **Where do the DRW, LPT and MVT fixtures come from?**
+   - Upstream has none in the repo, and DRW/LPT are Access databases
+     that mdbtools can read but not write.
+   - Options: files from the owner's own ATAK or FalconView data;
+     public samples with a known licence; or, for MVT, tiles generated
+     from a GeoJSON fixture with an open tool.
+4. **How is ATAK 5.5 run for the exit's comparison?**
+   - Option one: an Android emulator in VMPal, with each fixture
+     imported and screenshotted there.
+   - Option two: reference captures taken once by the owner and checked
+     in.
+   - The emulator is repeatable; captures are cheaper.
+
+### Not in G4
+
+- Imagery and raster import (`ImportLayersResolver`, GRG, tilesets).
+- Network sources (KML network links, HTTP URL) and network-link
+  refresh.
+- Feature editing (`FeatureEditDropdownReceiver`).
+- Export to KML, SHP or GPX (5.5's `ExportMarshal`s): G4 exports only
+  mission packages.
+- Videos, images and APKs.
+
+### Sources at the pin
+
+- `takkernel/shared/src/main/java/gov/tak/api/importfiles/*.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/android/importfiles/task/{ImportFilesTask,ImportFileTask}.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/android/importfiles/callbacks/*.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/android/importfiles/ui/ImportManagerView.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/android/importexport/ImportExportMapComponent.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/spatial/wkt/WktMapComponent.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/spatial/file/*SpatialDb.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/android/gpkg/{GeopackageMapComponent,GeoPackageImporter}.java`
+- `atak/ATAK/app/src/main/java/com/atakmap/android/icons/UserIconDatabase.java`
+- `atak/ATAK/app/src/main/assets/iconsets/`

@@ -118,6 +118,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let settings: UserDefaults
     /// The Overlay Manager's state (G3.11b).
     let overlayManager: OverlayManagerModel
+    /// The importers by content type (5.5's ImporterManager, G4.1b).
+    let importers = ImporterManager()
+    /// 5.5's import resolvers, under the ATAK directory (G4.1b); nil
+    /// without one.
+    private(set) var importResolvers: ImportResolvers?
     /// The exit run's script, when `--exit-script` names one.
     private let exitScript: ExitScript?
 
@@ -141,9 +146,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("macTAK: no chat history: \(error)")
             chatStore = nil
         }
-        // The file overlays' ATAK directory, one per suite too (G4.1a).
+        // The file overlays' ATAK directory, one per suite too (G4.1a), and
+        // the resolvers that sort imported files into it (G4.1b).
         do {
-            host.fileOverlays = FileOverlays(atakDir: try FileOverlays.appDirectory(suite: suite))
+            let atakDir = try FileOverlays.appDirectory(suite: suite)
+            let overlays = FileOverlays(atakDir: atakDir, importers: importers)
+            let resolvers = ImportResolvers(atakDir: atakDir, importers: importers)
+            // 5.5's start-up ImportFilesTask over atakdata, once the store can take files
+            let atakdata = try? ImportFilesTask.appDirectory(suite: suite)
+            overlays.onScanned = {
+                guard let atakdata else { return }
+                Task.detached(priority: .utility) { _ = ImportFilesTask(resolvers: resolvers).run(atakdata) }
+            }
+            host.fileOverlays = overlays
+            importResolvers = resolvers
         } catch {
             NSLog("macTAK: no file overlays: \(error)")
         }

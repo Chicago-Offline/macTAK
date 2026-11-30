@@ -503,3 +503,91 @@ sniffing, scan order, the refresh, and the one scan per launch.
 **Dev Mac:** Homebrew had replaced `openssl@3` with `openssl@4`, and the
 engine natives link `openssl@3`. It was reinstalled beside it
 (2026-11-30).
+
+## G4.1b as built (`g4/import-resolvers`)
+
+The Swift port of 5.5's import pipeline, in `app/Sources/MacTAKComms/ImportFiles`:
+
+- **`ImportResolver`** (`gov.tak.api.importfiles.ImportResolver`): the
+  sort flags, the four listener kinds, `match`, `filterFoundResolvers`,
+  `beginImport`, `destinationPath` and `onFileSorted`. As 5.5 has them:
+  - `IMPORT_COPY` beats `IMPORT_MOVE`, which beats `IMPORT_INPLACE`; with
+    none of them, and always for a directory, the file is used in place;
+  - a failed move falls back to a copy, and a copy or move replaces a
+    file already at the destination;
+  - the extension is appended case-sensitively, so `A.KML` goes to
+    `A.KML.kml`.
+
+  `fileSorted` is the resolver's own rather than a `ThreadLocal`. Every
+  task gets a fresh list, as in 5.5, so no two threads sort with one
+  resolver.
+- **`ImportKMLResolver`**: `.kml`, then `<kml` or a namespaced `<…:kml`
+  in the first 2048 characters, sorted into `overlays/` as content type
+  `KML`.
+- **`ImportResolverCallbackRegistry`**: callbacks per resolver class,
+  subclasses included, and import listeners for every resolver, those
+  already registered too. 5.5's six callbacks come with their resolvers'
+  PRs. 5.5's registry is a singleton; the app owns one here.
+- **`ImporterManager` and `Importer`**: importers by content type, and
+  the first that takes a MIME type. The app owns one, on the main actor.
+- **`ImportResolvers`**, the resolver half of `ImportExportMapComponent`:
+  - `kernelSorters()` is `GetKernelSorters`. It holds the ported
+    resolvers in 5.5's order, followed by the dynamically registered ones
+    (`addImporterClass`, which GeoPackage will use). `kernelOrder` spells
+    out 5.5's full order, so each later PR can drop its resolver into
+    place, and a test checks that the ported ones keep it.
+  - `initImportResolver` attaches `ImportReceiver` and the registry. The
+    receiver hands a sorted file to the importer for its content and MIME
+    type, on the main actor where 5.5 uses its `ImportParserThread` pool.
+- **`ImportFileTask`** (one file):
+  - match, then each matching resolver may trim the set;
+  - the user's pick when `FlagPromptOnMultipleMatch` is set, from the set
+    deduplicated by displayable name, with the pick going first;
+  - with a different file at the destination: `FlagSkipDeleteOnMD5Match`
+    drops an unchanged one, and `FlagPromptOverwrite` asks first;
+  - the task flags become sort flags as 5.5 maps them;
+  - errors use 5.5's wording ("Did not import unsupported file: %s", and
+    so on).
+
+  The prompts are callbacks; their dialogs are G4.1c's.
+- **`ImportFilesTask`** (a directory), as 5.5 runs it at start-up over
+  its cache's `atakdata`:
+  - each file is imported in place, recursively;
+  - a file whose destination an earlier file in the same run took is
+    left alone;
+  - directories left empty are deleted;
+  - each resolver that sorted something then finalises.
+
+  macTAK's `atakdata` is `Caches/macTAK/atakdata`, or
+  `Caches/macTAK/suites/<suite>/atakdata`. The app runs the task once
+  G4.1a's launch scan is done, because the importers need the store
+  open.
+
+**The overlays' importers.** `FileOverlays` now registers each content
+source's two importers, one by type and one by content type, as
+`WktMapComponent`'s `ContentSource` does. Each content source gains its
+MIME types. `importData` is `SpatialDbContentSource.importData`: a file
+the store already has is dropped, then parsed again.
+
+The engine parses off the main thread, so "success" here only means the
+parse is queued. The parse's outcome, and with it 5.5's "Finished/Failed
+Import" notices, zoom to file and hide file, comes with G4.1c, as do
+`ImportFileSortedListener`, `NotifyingImportListener`, `IMPORT_COMPLETE`
+and the Overlay Manager refresh.
+
+**Gate:** `ImportResolverTests` (15 tests). They cover 5.5's rules:
+
+- flag precedence, replacement at the destination, directories used in
+  place, case-sensitive extension appending;
+- the KML content probe;
+- `GetKernelSorters`' order, with dynamic resolvers after the built-ins;
+- the registry;
+- `ImportFileTask`: unsupported and missing files, MD5 skip, refused
+  overwrite, the deduplicated pick and the trim;
+- `ImportFilesTask`: in place, and never twice to one destination.
+
+One test imports a KML through the whole chain to the store's `addOverlay`
+with the `ogr` hint, first moved and then copied over a stored copy, which
+is dropped and parsed again. On the dev Mac, a KML left in a throwaway
+suite's `atakdata` was sorted at start-up and parsed into the real store
+(2026-11-30).

@@ -42,8 +42,19 @@ final class NativeEgl {
      *  same display, config and context; {@code layerPtr} is the CAMetalLayer*. */
     static native boolean createWindowSurface(long layerPtr, int width, int height);
 
-    /** Adopt a new size after the host resized the layer's drawableSize. */
+    /**
+     * Adopt a new size after the host resized the layer's drawableSize. A
+     * window surface takes the layer's size as it is when rebuilt, which a
+     * live drag may already have moved past {@code width x height}; read
+     * the size it took from {@link #surfaceWidth} and {@link #surfaceHeight}.
+     */
     static native boolean resize(int width, int height);
+
+    /** The current surface's width, as {@link #resize} adopted it. */
+    static native int surfaceWidth();
+
+    /** The current surface's height, as {@link #resize} adopted it. */
+    static native int surfaceHeight();
 
     /** Present the back buffer (window surfaces). */
     static native boolean swap();

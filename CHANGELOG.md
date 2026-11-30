@@ -164,6 +164,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Drag-resizing the app's window could stop the map ("the map stopped
+  (code 1)"). Mid-drag, the window's layer can move on to its next size
+  while the engine rebuilds its surface for the last one. The rebuilt
+  surface then took the newer size, and the engine treated that as fatal
+  ("rebuilt surface did not take the new size"). It now adopts the size
+  the surface took, which the next resize asks for anyway. A render check
+  (`--resize-race`) reproduces the race in CI and failed before the fix.
 - An altitude outside −14,000…76,000 m is now no altitude on the map
   side, as in 5.5 (found porting the checks, item d). Before, only CoT's
   unknown value counted as none, so such an altitude reached the map's

@@ -767,7 +767,7 @@ public final class WindowApp {
                 }
                 resizes++;
                 ctx.requestRefresh();
-                System.out.printf(TAG + ": live: surface now %dx%d px, dpi %.0f%n", rw, rh, rdpi);
+                System.out.printf(TAG + ": live: surface now %dx%d px, dpi %.0f%n", ctx.getWidth(), ctx.getHeight(), rdpi);
                 if (!show) continue;
             }
             final boolean scriptRunning = !scriptDone;

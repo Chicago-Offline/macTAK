@@ -31,6 +31,12 @@ public final class MapConfig {
     public String[] elevations;
     /** The feature store's directory; null for a temp directory. */
     public String layerDb;
+    /**
+     * The app's ATAK directory (5.5's {@code atak/}): the file overlays'
+     * store opens at {@code Databases/spatial2.sqlite} under it (G4.1a);
+     * null for none (the G2 harness).
+     */
+    public String atakDir;
 
     // ---- camera -----------------------------------------------------------
     /** Metres per pixel; NaN fits the content bounds. */

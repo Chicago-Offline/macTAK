@@ -109,6 +109,12 @@ public final class WindowApp {
     /** The first frame must show the attached content (the gates); false
      *  for the app, whose layers may keep loading after the first frame. */
     private static boolean contentGate = true;
+    /** The ATAK directory the file overlays' store opens under (G4.1a); null for none. */
+    private static String atakDir;
+    /** The file overlays' store (G4.1a), once open; null before and after. */
+    private static volatile OverlayStore overlays;
+    /** Where overlay adds and removes run: parsing a file must not stall a frame. */
+    private static java.util.concurrent.ExecutorService overlayWork;
 
     // Teardown bookkeeping: whatever the render body built, for the render
     // thread to release in reverse order once the shell asks for shutdown.
@@ -151,6 +157,7 @@ public final class WindowApp {
         final boolean scriptedPan = cfg.scriptedPan;
         final String[] layers = cfg.layers, basemaps = cfg.basemaps, elevations = cfg.elevations;
         contentGate = cfg.contentGate;
+        atakDir = cfg.atakDir;
         if (renderThread != null)
             throw new IllegalStateException(TAG + ": start called twice");
         if (layerPtr == 0)
@@ -318,6 +325,35 @@ public final class WindowApp {
         continuousScroll = view.continuousScrollEnabled;
     }
 
+    /**
+     * Parse a file into the overlays' store, or refresh it (G4.1a,
+     * {@link OverlayStore#add}); on the overlay worker, after the store
+     * opens. Dropped without a store. Non-blocking, any thread.
+     */
+    public static synchronized void addOverlay(String path, String hint) {
+        if (overlayWork == null) return;
+        overlayWork.execute(() -> {
+            final OverlayStore o = overlays;
+            if (o != null && !o.add(new File(path), hint))
+                System.err.println(TAG + ": no overlay from " + path);
+        });
+    }
+
+    /** Drop a file's features from the overlays' store (G4.1a); on the overlay worker. */
+    public static synchronized void removeOverlay(String path) {
+        if (overlayWork == null) return;
+        overlayWork.execute(() -> {
+            final OverlayStore o = overlays;
+            if (o != null) o.remove(new File(path));
+        });
+    }
+
+    /** The overlays' files and types, path, type, ... ({@link OverlayStore#files}); null before the store opens. */
+    public static String[] overlays() {
+        final OverlayStore o = overlays;
+        return o == null ? null : o.files();
+    }
+
     /** Whether markers can be drawn yet: the host resends them all once this turns true. */
     public static boolean markersReady() {
         return markers != null;
@@ -473,6 +509,21 @@ public final class WindowApp {
                         store.featureCount(), b.minY, b.maxY, b.minX, b.maxX);
                 globe.addLayer(new FeatureLayer3("mactak-layer", store.dataStore()));
                 frame = b;   // vector bounds win: that's what the fixture is about
+            }
+            // G4.1a: the file overlays' store, over the basemaps as 5.5's
+            // VECTOR_OVERLAYS stack is; Swift adds and removes its files
+            if (atakDir != null) {
+                final OverlayStore o = new OverlayStore(new File(atakDir));
+                globe.addLayer(o.layer());
+                synchronized (WindowApp.class) {
+                    overlayWork = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                        final Thread t = new Thread(r, "mactak-overlays");
+                        t.setDaemon(true);
+                        return t;
+                    });
+                }
+                overlays = o;
+                System.out.println(TAG + ": file overlays in " + new File(atakDir, OverlayStore.SPATIAL_DB));
             }
             // the markers (G3.7b) last, so they draw over the data layers
             final MapMarkers m = new MapMarkers();
@@ -1138,6 +1189,7 @@ public final class WindowApp {
             store.close();
             store = null;
         }
+        closeOverlays();
         if (rasterStore != null) {
             rasterStore.dispose();
             rasterStore = null;
@@ -1149,6 +1201,30 @@ public final class WindowApp {
             eglUp = false;
         }
         // The layer/window stay with the shell — that is its half of the split.
+    }
+
+    /** Let the overlay work in hand finish, then close the store (after the globe lets go of its layer). */
+    private static void closeOverlays() {
+        final java.util.concurrent.ExecutorService work;
+        synchronized (WindowApp.class) {
+            work = overlayWork;
+            overlayWork = null;
+        }
+        boolean idle = true;
+        if (work != null) {
+            work.shutdown();
+            try {
+                idle = work.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                idle = false;
+            }
+        }
+        final OverlayStore o = overlays;
+        overlays = null;
+        // a parse still running holds the store: leave it to the process exit
+        if (!idle) System.err.println(TAG + ": overlay work still running at teardown; store left open");
+        else if (o != null) o.dispose();
     }
 
     // -----------------------------------------------------------------------

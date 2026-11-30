@@ -398,3 +398,108 @@ The exit's fixture set (§The exit, a) reuses these.
 - `atak/ATAK/app/src/main/java/com/atakmap/android/importexport/{ExporterManager,ExportMarshal,ExportDialog}.java`
 - `atak/ATAK/app/src/main/java/com/atakmap/spatial/file/export/*.java`
 - `atak/ATAK/app/src/main/java/com/atakmap/android/missionpackage/export/MissionPackageExportMarshal.java`
+
+## G4.1a as built (`g4/overlay-store`)
+
+**The engine half** (`dev/g2/render/src/mactak/render/OverlayStore.java`)
+opens 5.5's store as `WktMapComponent.refreshPersistedComponents` does:
+
+- it makes `overlays/` and deletes the old `Databases/spatial.sqlite`;
+- it opens one `PersistentDataSourceFeatureDataStore3` at
+  `Databases/spatial2.sqlite`, with `OgrFeatureDataSource.metadataEnabled`
+  on;
+- it wraps the store in one `FeatureLayer3` named "Spatial Database".
+  5.5 passes the store to the `FeatureDataStore2` constructor, which is
+  deprecated now; macTAK passes it adapted to `FeatureDataStore4`, as
+  `LayerStore` does.
+
+The feature providers are registered as 5.5's
+`AtakMapView.registerServiceProviders` registers them: FalconView at
+priority 2, then OGR at 1. `LayerStore.registerProviders` does it once
+per process, for both stores.
+
+`MapConfig.atakDir` names the app's ATAK directory. `WindowApp` opens the
+store under it before the marker layer, so overlays draw over the
+basemaps and under the map items. `EngineBridge` gains three calls:
+
+- `addOverlay(path, hint)`: `SpatialDbContentSource.processFile`, which
+  updates a file the store has and adds one it lacks with the source's
+  provider hint;
+- `removeOverlay(path)`: `deleteData`;
+- `overlays()`: each file in the store and its first feature set's
+  type, or null before the store opens.
+
+Adds and removes hold the store's modify lock, as `WktImporter` does.
+They run on a worker thread (`mactak-overlays`), not the GL thread: the
+plan said the GL thread, but 5.5 parses on `WktMapInitThread` and the
+scanner's pool, and a parse can take seconds. The layer picks up the
+change through the store's content-changed listener.
+
+**The app half** (`app/Sources/MacTAKComms/Spatial`) is Swift:
+
+- `SpatialDbContentSource` ports `processAccept` and `getProviderHint`
+  for `WktMapComponent`'s eight sources: KML/KMZ, SHP, GPX, GML,
+  GeoJSON, LPT, DRW and MVT.
+  - They are kept in the order 5.5's scan visits them. That is the
+    iteration order of its `HashMap` keyed by type (lpt, GML, drw, shp,
+    MVT, kml, GeoJSON, GPX), which decides which source sees a `.zip`
+    first.
+  - A `.zip` belongs to SHP, GML or GeoJSON only when one of its
+    entries ends in that source's extension (`containsShpFile` and its
+    twins). It is read with G3.2b's `ZipArchive`, which refuses zip64
+    and encrypted archives where Java's `ZipFile` would read them.
+- `OverlaysScanner.fullScan` is `WktMapComponent.refresh` followed by
+  `OverlaysScanner.scan`:
+  - stored files that are gone from disk are dropped;
+  - `overlays/` is walked, and each accepted file that the store lacks
+    is parsed;
+  - only the sources that recursed into a directory look inside it.
+
+  5.5 lists a directory in the file system's order; macTAK sorts by
+  name, so a scan is repeatable. Children are named under the parent's
+  own path, as `File.listFiles` names them, so the paths match the
+  store's (a `/var` → `/private/var` mismatch the tests caught).
+- `FileOverlays` runs the scan once the engine's store is open. The plan
+  is made off the main thread, and the engine calls are made on it.
+  `EngineHost` drives it from its status poll.
+
+**The ATAK directory** is `Application Support/macTAK`. A
+`--settings-suite` copy uses `Application Support/macTAK/suites/<suite>`.
+
+**The app stops passing `MapConfig.layers`.** `launch.json` and
+`bundle.sh` lose `layers` and `--layer`, so the bundled app no longer
+opens on the San Francisco landmarks fixture. Its overlays are what sit
+in `overlays/` and the store, as in 5.5. The G2 harness (`run.sh`,
+`mactak-shell`) keeps `--layer`.
+
+**Gate:** `dev/g4/test/overlay-store.sh`, a CI render step. It runs
+three launches on one ATAK directory:
+
+1. a red KML line (`dev/g4/fixtures/overlay-line.kml`) is added after
+   the first frame, and its pixels appear;
+2. after a relaunch the store still draws it; it is removed, and its
+   pixels go;
+3. after another relaunch it stays gone, and the store is empty.
+
+The shown check must fail on an empty store, and the removed check must
+fail when the file removed isn't the one in the store.
+`FileOverlaysTests` covers 5.5's accept rules, provider hints, zip
+sniffing, scan order, the refresh, and the one scan per launch.
+
+**Still to come in later G4 PRs:**
+
+- the zipped providers 5.5 registers in `initComponents` (`shp-zipped`
+  and `gml-zipped`) come with G4.2a. 5.5 never registers
+  `geojson-zipped`, so a zipped GeoJSON in `overlays/` doesn't parse
+  there either, and macTAK keeps that;
+- FalconView's and MVT's icons, which are Android resources, come with
+  G4.3 and G4.4b;
+- the content resolvers, the Overlay Manager groups and the parse-error
+  notices (stderr for now) come with G4.1c;
+- the importers come with G4.1b;
+- the feature details and edit receivers come with G4.2c;
+- the exporters come with G4.8.
+
+**Dev Mac:** Homebrew had replaced `openssl@3` with `openssl@4`, and the
+engine natives link `openssl@3`. It was reinstalled beside it
+(2026-11-30).

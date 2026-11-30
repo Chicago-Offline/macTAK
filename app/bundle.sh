@@ -14,7 +14,7 @@
 #     java/classes/                    the render-side classes (env.sh's javac pass)
 #     java/*.jar                       gdal.jar, the takkernel jars, slf4j-simple
 #     gdal/, proj/                     GDAL_DATA and PROJ's proj.db (dev/deps/dist/share)
-#     data/                            the map's starting data (--layer etc.)
+#     data/                            the map's basemaps and elevation (--basemap, --elevation)
 #     RUNTIME-MANIFEST.txt             each staged library's source and SHA-256
 #     launch.json                      what the app boots with (LaunchConfig.swift)
 #   Contents/Resources/egm96-15.grid   the EGM96 geoid, for altitudes in MSL (G3.6)
@@ -30,10 +30,11 @@
 # it starts the JDK 21 that /usr/libexec/java_home finds, and it is ad-hoc
 # signed, like the dylibs it carries.
 #
-# Usage: app/bundle.sh [--layer FILE] [--basemap FILE] [--elevation PATH] (each repeatable)
-#   With no data option, the map opens on the San Francisco landmarks
-#   fixture, and on the G2 exit run's NAIP imagery and 3DEP terrain when
-#   `make exit-run` has fetched them (dev/g2/build/exit-data).
+# Usage: app/bundle.sh [--basemap FILE] [--elevation PATH] (each repeatable)
+#   With neither, the map opens on the G2 exit run's NAIP imagery and 3DEP
+#   terrain when `make exit-run` has fetched them (dev/g2/build/exit-data).
+#   Vector overlays aren't bundled: the app imports them into its ATAK
+#   directory's overlays/, as 5.5 does (G4.1a; dev/g4/NOTES.md).
 # Prereqs: as dev/g2/shell/run.sh (an ANGLE engine build, the kernel jars,
 #   `make gdal-java`).
 set -euo pipefail
@@ -42,14 +43,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # <repo>/app
 REPO="$(cd "$HERE/.." && pwd)"
 APP_OUT="$REPO/build/MacTAK.app"
 
-layers=() basemaps=() elevations=()
+basemaps=() elevations=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --layer|--basemap|--elevation)
+    --basemap|--elevation)
       [[ $# -ge 2 ]] || { echo "bundle.sh: $1 needs a value" >&2; exit 2; }
       [[ -e "$2" ]] || { echo "bundle.sh: no such file: $2" >&2; exit 2; }
       case "$1" in
-        --layer) layers+=("$2") ;;
         --basemap) basemaps+=("$2") ;;
         --elevation) elevations+=("$2") ;;
       esac
@@ -57,8 +57,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "bundle.sh: unknown option $1" >&2; exit 2 ;;
   esac
 done
-if [[ ${#layers[@]} -eq 0 && ${#basemaps[@]} -eq 0 && ${#elevations[@]} -eq 0 ]]; then
-  layers=("$REPO/dev/g1/headless/test/fixtures/sf-landmarks.geojson")
+if [[ ${#basemaps[@]} -eq 0 && ${#elevations[@]} -eq 0 ]]; then
   exit_data="$REPO/dev/g2/build/exit-data"
   if [[ -f "$exit_data/sf-naip-2024.tif" && -f "$exit_data/sf-3dep-13.tif" ]]; then
     basemaps=("$exit_data/sf-naip-2024.tif")
@@ -132,8 +131,7 @@ json_list() {   # the arguments as a JSON array of strings
   for s in "$@"; do out+="${out:+, }\"${s//\"/\\\"}\""; done
   printf '[%s]' "$out"
 }
-staged_layers=() staged_basemaps=() staged_elevations=()
-for f in ${layers[@]+"${layers[@]}"}; do staged_layers+=("$(stage "$f")"); done
+staged_basemaps=() staged_elevations=()
 for f in ${basemaps[@]+"${basemaps[@]}"}; do staged_basemaps+=("$(stage "$f")"); done
 for f in ${elevations[@]+"${elevations[@]}"}; do staged_elevations+=("$(stage "$f")"); done
 
@@ -148,7 +146,6 @@ cat > "$ENGINE/launch.json" <<JSON
       "-Djava.awt.headless=true" "-XX:+UseZGC" "-XX:+ZGenerational" \
       "-Dmactak.gdal.data=\${ENGINE}/gdal" \
       "-Dorg.slf4j.simpleLogger.defaultLogLevel=${MACTAK_LOG_LEVEL:-warn}"),
-  "layers": $(json_list ${staged_layers[@]+"${staged_layers[@]}"}),
   "basemaps": $(json_list ${staged_basemaps[@]+"${staged_basemaps[@]}"}),
   "elevations": $(json_list ${staged_elevations[@]+"${staged_elevations[@]}"})
 }

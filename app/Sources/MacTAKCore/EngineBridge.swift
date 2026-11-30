@@ -25,6 +25,8 @@ public struct MapConfig {
     public var basemaps: [String] = []
     public var elevations: [String] = []
     public var layerDb: String?
+    /// The app's ATAK directory: the file overlays' store opens under it (G4.1a).
+    public var atakDir: String?
     // camera: NaN frames on the content bounds
     public var res = Double.nan
     public var atLat = Double.nan
@@ -63,6 +65,7 @@ public final class EngineBridge {
     private let midPutMarker, midRemoveMarker, midMarkersReady, midSelfIconUri: jmethodID
     private let midPutLine, midGroundAt, midMarkerAt, midAltitudeSource: jmethodID
     private let midViewState, midAsset, midGoTo: jmethodID
+    private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -96,6 +99,9 @@ public final class EngineBridge {
         midViewState = try jni.staticMethod(cls, "viewState", "()[D")
         midAsset = try jni.staticMethod(cls, "asset", "(Ljava/lang/String;)[B")
         midGoTo = try jni.staticMethod(cls, "goTo", "([DDZZ)V")
+        midAddOverlay = try jni.staticMethod(cls, "addOverlay", "(Ljava/lang/String;Ljava/lang/String;)V")
+        midRemoveOverlay = try jni.staticMethod(cls, "removeOverlay", "(Ljava/lang/String;)V")
+        midOverlays = try jni.staticMethod(cls, "overlays", "()[Ljava/lang/String;")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -136,6 +142,7 @@ public final class EngineBridge {
         [("libs", .strings(c.libs)), ("egl", .string(c.egl)), ("gles", .string(c.gles)),
          ("layers", .strings(c.layers)), ("basemaps", .strings(c.basemaps)),
          ("elevations", .strings(c.elevations)), ("layerDb", .string(c.layerDb)),
+         ("atakDir", .string(c.atakDir)),
          ("res", .double(c.res)), ("atLat", .double(c.atLat)), ("atLon", .double(c.atLon)),
          ("frames", .int(c.frames)), ("settleMs", .long(c.settleMs)), ("out", .string(c.out)),
          ("contentGate", .bool(c.contentGate)), ("liveMs", .long(c.liveMs)),
@@ -310,6 +317,41 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 3)
             a[0].f = jfloat(x); a[1].f = jfloat(y); a[2].f = jfloat(radius)
             return try jni.callStaticString(cls, midMarkerAt, a)
+        }
+    }
+
+    /// Parse a file into the file overlays' store, or refresh it, with the
+    /// content source's provider hint (G4.1a). The engine does it off the
+    /// render thread; `overlays()` lists the file once it is in.
+    public func addOverlay(path: String, hint: String) {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jh = try jni.newString(hint)
+            defer { jni.deleteLocalRef(jh) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = jp; a[1].l = jh
+            try jni.callStaticVoid(cls, midAddOverlay, a)
+        }
+    }
+
+    /// Drop a file from the file overlays' store (G4.1a).
+    public func removeOverlay(path: String) {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = jp
+            try jni.callStaticVoid(cls, midRemoveOverlay, a)
+        }
+    }
+
+    /// The files in the file overlays' store and their feature-set types;
+    /// nil until the store opens (G4.1a).
+    public func overlays() -> [(path: String, type: String)]? {
+        call {
+            guard let flat = try jni.callStaticStrings(cls, midOverlays) else { return nil }
+            return stride(from: 0, to: flat.count - 1, by: 2).map { (flat[$0], flat[$0 + 1]) }
         }
     }
 

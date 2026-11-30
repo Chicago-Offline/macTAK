@@ -1,5 +1,7 @@
 // LaunchConfig.swift — where the engine is: the JVM classpath and options,
-// the engine's natives, ANGLE, and the data the map opens with.
+// the engine's natives, ANGLE, and the basemaps and elevation the map opens
+// with. Vector overlays are not here: the app keeps them in its ATAK
+// directory's overlays/ and feature store, as 5.5 does (G4.1a).
 //
 // app/bundle.sh writes it as Contents/Resources/engine/launch.json. Paths
 // without a leading "/" are relative to that engine directory, and
@@ -19,7 +21,6 @@ struct LaunchConfig: Decodable {
     var gles: String
     var jvmOptions: [String]
     var environment: [String: String] = [:]
-    var layers: [String] = []
     var basemaps: [String] = []
     var elevations: [String] = []
 
@@ -27,7 +28,7 @@ struct LaunchConfig: Decodable {
     private(set) var engineDir = URL(fileURLWithPath: "/")
 
     private enum CodingKeys: String, CodingKey {
-        case classpath, libs, egl, gles, jvmOptions, environment, layers, basemaps, elevations
+        case classpath, libs, egl, gles, jvmOptions, environment, basemaps, elevations
     }
 
     init(from decoder: Decoder) throws {
@@ -38,7 +39,6 @@ struct LaunchConfig: Decodable {
         gles = try c.decode(String.self, forKey: .gles)
         jvmOptions = try c.decodeIfPresent([String].self, forKey: .jvmOptions) ?? []
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
-        layers = try c.decodeIfPresent([String].self, forKey: .layers) ?? []
         basemaps = try c.decodeIfPresent([String].self, forKey: .basemaps) ?? []
         elevations = try c.decodeIfPresent([String].self, forKey: .elevations) ?? []
     }
@@ -82,13 +82,14 @@ struct LaunchConfig: Decodable {
         }
     }
 
-    /// The map's configuration for the app: no gates, no scripted phase.
-    var mapConfig: MapConfig {
+    /// The map's configuration for the app: no gates, no scripted phase;
+    /// the file overlays' store opens under `atakDir`.
+    func mapConfig(atakDir: String?) -> MapConfig {
         var c = MapConfig()
         c.libs = libs.map(path)
         c.egl = path(egl)
         c.gles = path(gles)
-        c.layers = layers.map(path)
+        c.atakDir = atakDir
         c.basemaps = basemaps.map(path)
         c.elevations = elevations.map(path)
         c.frames = 1

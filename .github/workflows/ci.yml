@@ -504,6 +504,14 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g2/render/test/visibility.sh dev/g2/build/render-visibility.png
 
+      - name: Keep file overlays in 5.5's store (dev/g4/test/overlay-store.sh)
+        # G4.1a's gate: a KML added to Databases/spatial2.sqlite while the map
+        # runs draws, still draws after a relaunch, and is gone once removed,
+        # across a third launch too; the shown check must fail on an empty
+        # store, and the removed check when the file stays
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/overlay-store.sh dev/g2/build/render-overlay-store.png
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →
@@ -597,6 +605,7 @@ jobs:
             dev/g2/build/render-lines.png
             dev/g2/build/render-routes.png
             dev/g2/build/render-visibility.png
+            dev/g2/build/render-overlay-store.png
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

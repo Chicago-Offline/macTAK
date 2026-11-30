@@ -18,6 +18,7 @@ import com.atakmap.map.layer.feature.FeatureDefinition;
 import com.atakmap.map.layer.feature.FeatureSet;
 import com.atakmap.map.layer.feature.FeatureSetCursor;
 import com.atakmap.map.layer.feature.PersistentDataSourceFeatureDataStore3;
+import com.atakmap.map.layer.feature.falconview.FalconViewFeatureDataSource;
 import com.atakmap.map.layer.feature.geometry.Envelope;
 import com.atakmap.map.layer.feature.geometry.Geometry;
 import com.atakmap.map.layer.feature.geometry.GeometryFactory;
@@ -45,18 +46,26 @@ public final class LayerStore implements AutoCloseable {
     private final FeatureDataStore4 view;
 
     public LayerStore(String dir) {
-        synchronized (LayerStore.class) {
-            if (!providerRegistered) {
-                final String gdalData = System.getProperty("mactak.gdal.data");
-                if (gdalData == null) throw new IllegalStateException("-Dmactak.gdal.data=<GDAL_DATA dir> not set");
-                if (!NativeGdal.init(gdalData)) throw new IllegalStateException("GdalLibrary::init failed for " + gdalData);
-                // registers the native OGR source + KML/GPX/SHP driver definitions
-                FeatureDataSourceContentFactory.register(new OgrFeatureDataSource());
-                providerRegistered = true;
-            }
-        }
+        registerProviders();
         ds = new PersistentDataSourceFeatureDataStore3(new File(dir));
         view = Adapters.adapt(ds);
+    }
+
+    /**
+     * Initialises GDAL and registers the feature providers as 5.5's
+     * {@code AtakMapView.registerServiceProviders} does: FalconView (LPT,
+     * DRW) at priority 2, OGR at 1. Once per process; G4.1a's overlay store
+     * shares it.
+     */
+    public static synchronized void registerProviders() {
+        if (providerRegistered) return;
+        final String gdalData = System.getProperty("mactak.gdal.data");
+        if (gdalData == null) throw new IllegalStateException("-Dmactak.gdal.data=<GDAL_DATA dir> not set");
+        if (!NativeGdal.init(gdalData)) throw new IllegalStateException("GdalLibrary::init failed for " + gdalData);
+        FeatureDataSourceContentFactory.register(new FalconViewFeatureDataSource(), 2);
+        // the native OGR source + KML/GPX/SHP driver definitions
+        FeatureDataSourceContentFactory.register(new OgrFeatureDataSource(), 1);
+        providerRegistered = true;
     }
 
     /** Parses and persists a layer file; a file already in the store is refreshed. */

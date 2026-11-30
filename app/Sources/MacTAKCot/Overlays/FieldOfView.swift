@@ -57,6 +57,14 @@ public struct FieldOfView: Sendable, Equatable {
         quad = (corners + [upperLeft]).map { Plane($0, unwrap: unwrap) }
     }
 
+    /// MapState's westBound, southBound, eastBound and northBound, the
+    /// longitudes wrapped: the box AbstractHierarchyListItem2.buildQueryParams2
+    /// queries features in (G4.1c, File Overlays). Over the antimeridian
+    /// west is east of east, and 5.5 queries that box as it is.
+    public var box: (west: Double, south: Double, east: Double, north: Double) {
+        (Self.wrap(westUnwrapped), south, Self.wrap(eastUnwrapped), north)
+    }
+
     /// GeoCalculations.wrapLongitude.
     private static func wrap(_ lon: Double) -> Double { lon < -180 ? lon + 360 : lon > 180 ? lon - 360 : lon }
 

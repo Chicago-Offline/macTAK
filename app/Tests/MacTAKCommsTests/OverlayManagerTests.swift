@@ -198,4 +198,38 @@ final class OverlayManagerTests: XCTestCase {
         XCTAssertNotNil(c.routes[routeID])
         XCTAssertEqual(c.visibility.hidden, [routeID, "wp-1", "wp-2", lineID], "a route takes its points with it")
     }
+
+    /// G4.1c: a source list is shown when any row is, never partly; its eye
+    /// and a delete reach the store.
+    func testFileOverlaysVisibilityAndDeleteReachTheStore() async throws {
+        let c = try launch()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("om-files-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("overlays"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("overlays/a.kml")
+        try Data("<kml/>".utf8).write(to: a)
+        let engine = FakeOverlayEngine()
+        engine.stored = []
+        let files = FileOverlays(atakDir: dir, importers: ImporterManager())
+        files.scanWhenReady(engine)
+        c.overlays.files = files
+        engine.roots = FakeOverlayEngine.row(a.path, "kml", "a", shown: false)
+            + FakeOverlayEngine.row(a.path, "kml", "a2", shown: true)
+
+        let top = OverlayTree.build([], files: files.lists())
+        let source = try XCTUnwrap(node("spatial2::kml", in: top))
+        let hidden = try XCTUnwrap(node(a.path + "#a", in: top))
+        XCTAssertEqual(c.overlays.visibility(of: hidden), .hidden)
+        XCTAssertEqual(c.overlays.visibility(of: source), .visible, "any row shown: shown, not partly")
+
+        c.overlays.setVisible(source, false)
+        XCTAssertEqual(engine.visibility.map(\.path), [a.path])
+        XCTAssertNil(engine.visibility.first?.root, "the whole file")
+        c.overlays.setVisible(hidden, true)
+        XCTAssertEqual(engine.visibility.last?.root, "a")
+
+        c.overlays.delete([hidden])
+        XCTAssertEqual(engine.removed, [a.path])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.path), "the file goes from the disk")
+    }
 }

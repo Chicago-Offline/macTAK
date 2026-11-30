@@ -122,11 +122,40 @@ public final class EngineBridge {
      */
     public static void addOverlay(String path, String hint) { WindowApp.addOverlay(path, hint); }
 
+    /**
+     * Import a file into the file overlays' store (G4.1c): 5.5's
+     * {@code SpatialDbContentSource.importData}. A file the store has is
+     * dropped first and keeps its visibility; {@code hide} hides the new
+     * features too. {@link #overlayResults} says how it went.
+     */
+    public static void importOverlay(String path, String hint, boolean hide) {
+        WindowApp.importOverlay(path, hint, hide);
+    }
+
     /** Drop a file from the file overlays' store (G4.1a). */
     public static void removeOverlay(String path) { WindowApp.removeOverlay(path); }
 
+    /** Show or hide a file's root folder, or the whole file when {@code root} is null (G4.1c). */
+    public static void setOverlayVisible(String path, String root, boolean visible) {
+        WindowApp.setOverlayVisible(path, root, visible);
+    }
+
+    /** What the overlay worker has done since the last call: kind, path, "1" or "0", ... (G4.1c). */
+    public static String[] overlayResults() { return WindowApp.overlayResults(); }
+
     /** The file overlays' store: path, type, path, type ...; null until it opens (G4.1a). */
     public static String[] overlays() { return WindowApp.overlays(); }
+
+    /**
+     * The File Overlays rows, eight fields each: path, type, root folder,
+     * shown ("1"/"0"), child count, descendant count, the file's bounds
+     * "minX,minY,maxX,maxY" or "", and whether a feature meets the box west,
+     * south, east, north ("1"/"0"; a NaN box meets everything); null until
+     * the store opens (G4.1c).
+     */
+    public static String[] overlayRoots(double west, double south, double east, double north) {
+        return WindowApp.overlayRoots(west, south, east, north);
+    }
 
     /** Whether the map takes markers yet; the host resends them all once it does. */
     public static boolean markersReady() { return WindowApp.markersReady(); }

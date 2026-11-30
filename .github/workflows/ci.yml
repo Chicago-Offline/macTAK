@@ -507,8 +507,10 @@ jobs:
       - name: Keep file overlays in 5.5's store (dev/g4/test/overlay-store.sh)
         # G4.1a's gate: a KML added to Databases/spatial2.sqlite while the map
         # runs draws, still draws after a relaunch, and is gone once removed,
-        # across a third launch too; the shown check must fail on an empty
-        # store, and the removed check when the file stays
+        # across a third launch too; G4.1c's: hidden (the File Overlays eye),
+        # it goes, stays hidden across a relaunch and comes back when shown.
+        # The shown check must fail on an empty store, the removed check when
+        # the file stays, and the hidden check when another file is hidden
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/overlay-store.sh dev/g2/build/render-overlay-store.png
 

@@ -20,6 +20,14 @@
 //   Arrow's point 2), a route's centre, a marker's point.
 //
 // An item that leaves the map takes its visibility with it (MapVisibility).
+//
+// File Overlays (G4.1c) keep their visibility in the store (FileOverlays):
+// a row is shown when any of its features is (FeatureSetHierarchyListItem),
+// a source list when any of its rows is, never partly
+// (FeatureDataStoreHierarchyListItem is a Visibility, not a Visibility2).
+// Its eye sets every feature set of its type, those out of view too; a
+// delete takes a row's file, or every file of a source list, off the store
+// and the disk.
 
 import Combine
 import Foundation
@@ -40,6 +48,8 @@ public final class OverlayManager: ObservableObject {
     /// The R&B endpoints deleted from the list, by item id.
     @Published public private(set) var removedEndpoints: Set<String> = []
     private var watch: AnyCancellable?
+    /// The file overlays (G4.1c), once the app has them.
+    public weak var files: FileOverlays?
 
     public init(items: MapItems, routeEditor: RouteEditor, pointEditor: PointEditor) {
         contacts = items.contacts
@@ -78,6 +88,10 @@ public final class OverlayManager: ObservableObject {
     // MARK: - visibility
 
     public func visibility(of node: OverlayTree.Node) -> Visibility {
+        if let row = node.file { return row.visible ? .visible : .hidden }
+        if node.fileSource != nil {
+            return node.children?.contains { $0.file?.visible == true } == true ? .visible : .hidden
+        }
         guard let children = node.children else { return visibility.isVisible(node.uid) ? .visible : .hidden }
         var partial = false, all = true
         for child in children {
@@ -91,6 +105,8 @@ public final class OverlayManager: ObservableObject {
     public func isVisible(_ node: OverlayTree.Node) -> Bool { visibility(of: node) != .hidden }
 
     public func setVisible(_ node: OverlayTree.Node, _ visible: Bool) {
+        if let row = node.file { return files?.setVisible(row, visible) ?? () }
+        if let type = node.fileSource { return files?.setVisible(type: type, visible) ?? () }
         if let children = node.children {
             for child in children { setVisible(child, visible) }
             return
@@ -107,7 +123,15 @@ public final class OverlayManager: ObservableObject {
     /// Deletes each item, and every row of each list.
     public func delete(_ nodes: [OverlayTree.Node]) {
         for node in nodes {
-            if let children = node.children { delete(children) } else if let item = node.item { delete(item) }
+            if let type = node.fileSource {
+                files?.delete(type: type)
+            } else if let row = node.file {
+                files?.delete(row)
+            } else if let children = node.children {
+                delete(children)
+            } else if let item = node.item {
+                delete(item)
+            }
         }
     }
 

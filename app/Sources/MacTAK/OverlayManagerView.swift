@@ -25,6 +25,13 @@
 // - Multi-Select checks rows (a list checks all of it), then Delete asks
 //   ("Are you sure?", 5.5's delete_items_confirmation) and deletes them.
 //
+// - File Overlays (G4.1c): a list per content source, a row per root folder
+//   of each imported file. A row's eye shows or hides it in the store, its
+//   pan button goes to the file (FeatureSetHierarchyListItem's panButton,
+//   when the file has bounds), and Multi-Select deletes files, from the
+//   disk too. 5.5 opens a row onto its folders and features; those rows
+//   come with feature details (G4.2c), so a click does nothing yet.
+//
 // What each action does to the items is OverlayManager's (MacTAKComms),
 // which the tests drive; the map leaves hidden items off (MapMarkerSync).
 
@@ -95,6 +102,9 @@ final class OverlayManagerModel: ObservableObject {
         watches = [connections.items.changed.sink { [weak self] in self?.refresh() }]
             + [overlays.objectWillChange, connections.pointEditor.objectWillChange]
             .map { $0.sink { [weak self] _ in self?.scheduleRefresh() } }
+        if let files = overlays.files {
+            watches.append(files.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
+        }
         // the view moves and things move: the filter and the distances follow (onMapMoved)
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -121,7 +131,8 @@ final class OverlayManagerModel: ObservableObject {
         var filters = OverlayTree.Filters()
         if !showAll, let v = view { filters.fieldOfView = Self.fieldOfView(v) }
         if selfAuthored { filters.author = connections.uid }
-        let tree = OverlayTree.build(overlays.items(), filters: filters, sort: treeSort(view))
+        let files = overlays.files?.lists(in: filters.fieldOfView?.box) ?? []
+        let tree = OverlayTree.build(overlays.items(), files: files, filters: filters, sort: treeSort(view))
         let next = search.isEmpty ? tree : OverlayTree.search(search, in: tree, sort: treeSort(view))
         if next != rows { rows = next }
         if let s = selected, !Self.contains(tree, uid: s) { selected = nil }
@@ -235,6 +246,9 @@ final class OverlayManagerModel: ObservableObject {
         if connections.pointEditor.canEdit(item.id) { pointActions.details(item.id) }
     }
 
+    /// A File Overlays row's pan button: FileOverlayContentHandler.goTo.
+    func goTo(file row: FileOverlayRow) { overlays.files?.goTo(path: row.path) }
+
     private func unselect() {
         if let s = selected, connections.pointEditor.inspected == s { connections.pointEditor.inspect(nil) }
         selected = nil
@@ -287,13 +301,13 @@ final class OverlayManagerModel: ObservableObject {
         for child in node.children ?? [] { setChecked(child, on) }
     }
 
-    /// The checked rows' items, each once.
+    /// The checked rows' items and files, each once.
     var checkedItems: [OverlayTree.Node] {
         var seen = Set<String>()
         var out: [OverlayTree.Node] = []
         func walk(_ nodes: [OverlayTree.Node]) {
             for n in nodes {
-                if let item = n.item, checked.contains(n.id), seen.insert(item.id).inserted { out.append(n) }
+                if n.item != nil || n.file != nil, checked.contains(n.id), seen.insert(n.uid).inserted { out.append(n) }
                 walk(n.children ?? [])
             }
         }
@@ -535,6 +549,11 @@ struct OverlayRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if let row = node.file, row.bounds != nil {
+                Button { model.goTo(file: row) } label: { Image(systemName: "scope") }
+                    .buttonStyle(.borderless)
+                    .help("Go to the file")
+            }
         }
         .padding(.leading, CGFloat(depth) * 12)
         .contentShape(Rectangle())

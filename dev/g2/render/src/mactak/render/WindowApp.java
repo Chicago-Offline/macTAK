@@ -325,33 +325,76 @@ public final class WindowApp {
         continuousScroll = view.continuousScrollEnabled;
     }
 
+    /** What the overlay worker has done, for the app (G4.1c): kind, path, "1"/"0" each. */
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String[]> overlayDone =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    /** Runs {@code job} on the overlay worker once the store is open; dropped without one. */
+    private static synchronized void overlayJob(String kind, String path,
+                                                java.util.function.Predicate<OverlayStore> job) {
+        if (overlayWork == null) return;
+        overlayWork.execute(() -> {
+            final OverlayStore o = overlays;
+            if (o == null) return;
+            final boolean ok = job.test(o);
+            overlayDone.add(new String[] {kind, path, ok ? "1" : "0"});
+        });
+    }
+
     /**
      * Parse a file into the overlays' store, or refresh it (G4.1a,
      * {@link OverlayStore#add}); on the overlay worker, after the store
      * opens. Dropped without a store. Non-blocking, any thread.
      */
-    public static synchronized void addOverlay(String path, String hint) {
-        if (overlayWork == null) return;
-        overlayWork.execute(() -> {
-            final OverlayStore o = overlays;
-            if (o != null && !o.add(new File(path), hint))
-                System.err.println(TAG + ": no overlay from " + path);
+    public static void addOverlay(String path, String hint) {
+        overlayJob("add", path, o -> {
+            final boolean ok = o.add(new File(path), hint);
+            if (!ok) System.err.println(TAG + ": no overlay from " + path);
+            return ok;
         });
     }
 
+    /** An imported file (G4.1c, {@link OverlayStore#importFile}); on the overlay worker. */
+    public static void importOverlay(String path, String hint, boolean hide) {
+        overlayJob("import", path, o -> o.importFile(new File(path), hint, hide));
+    }
+
     /** Drop a file's features from the overlays' store (G4.1a); on the overlay worker. */
-    public static synchronized void removeOverlay(String path) {
-        if (overlayWork == null) return;
-        overlayWork.execute(() -> {
-            final OverlayStore o = overlays;
-            if (o != null) o.remove(new File(path));
+    public static void removeOverlay(String path) {
+        overlayJob("remove", path, o -> {
+            o.remove(new File(path));
+            return true;
         });
+    }
+
+    /** Show or hide a file's root folder, or the file when {@code root} is null (G4.1c); on the overlay worker. */
+    public static void setOverlayVisible(String path, String root, boolean visible) {
+        overlayJob("visible", path, o -> {
+            o.setVisible(new File(path), root, visible);
+            return true;
+        });
+    }
+
+    /** What the overlay worker has done since the last call: kind, path, "1"/"0", ... (G4.1c). */
+    public static String[] overlayResults() {
+        final java.util.List<String> out = new java.util.ArrayList<>();
+        for (String[] r; (r = overlayDone.poll()) != null; ) java.util.Collections.addAll(out, r);
+        return out.toArray(new String[0]);
     }
 
     /** The overlays' files and types, path, type, ... ({@link OverlayStore#files}); null before the store opens. */
     public static String[] overlays() {
         final OverlayStore o = overlays;
         return o == null ? null : o.files();
+    }
+
+    /**
+     * The File Overlays rows ({@link OverlayStore#roots}), tested against the
+     * box west, south, east, north (NaN: no box); null before the store opens (G4.1c).
+     */
+    public static String[] overlayRoots(double west, double south, double east, double north) {
+        final OverlayStore o = overlays;
+        return o == null ? null : o.roots(west, south, east, north);
     }
 
     /** Whether markers can be drawn yet: the host resends them all once this turns true. */

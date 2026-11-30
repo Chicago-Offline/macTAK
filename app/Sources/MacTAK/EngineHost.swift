@@ -192,6 +192,7 @@ final class EngineHost: ObservableObject {
         case .frameDone:
             if state != .running { state = .running }
             fileOverlays?.scanWhenReady(engine)
+            fileOverlays?.poll()
         case .exited:
             poll?.invalidate()
             if case .failed = state { return }

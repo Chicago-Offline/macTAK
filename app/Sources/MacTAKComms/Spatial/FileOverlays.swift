@@ -1,43 +1,99 @@
-// FileOverlays.swift — the file overlays at launch (G4.1a): the app half of
-// ATAK 5.5's WktMapComponent. The engine opens the one feature store
-// (mactak.render.OverlayStore, Databases/spatial2.sqlite under the ATAK
-// directory); once it is open, this drops the files that are gone and
-// parses what overlays/ holds that the store doesn't, as backgroundInit's
-// fullScan does. The plan is made off the main thread; the engine calls are
-// made on it.
+// FileOverlays.swift — the file overlays (G4.1a, G4.1c): the app half of
+// ATAK 5.5's WktMapComponent and its content sources. The engine keeps the
+// one feature store (mactak.render.OverlayStore, Databases/spatial2.sqlite
+// under the ATAK directory) and parses on its own worker; this side says
+// what goes in and what the user sees of it:
 //
-// It also registers each content source's two importers (by type and by
-// content type), as WktMapComponent's ContentSource does: an imported file
-// reaches the store through them (G4.1b). Their importData is
-// SpatialDbContentSource.importData: a file the store has is removed, then
-// parsed again. The engine parses off the main thread, so success here
-// means the parse is queued; its outcome, the notices, zoom to file and
-// hiding the file come with G4.1c.
+// - at launch, once the store is open, the files that are gone are dropped
+//   and what overlays/ holds that the store doesn't is parsed, as
+//   backgroundInit's fullScan does (G4.1a);
+// - each content source registers two importers (by type and by content
+//   type), as its ContentSource does (G4.1b). Their importData is
+//   SpatialDbContentSource.importData, which the engine runs: a file the
+//   store has is dropped and parsed again, keeping its visibility, and
+//   HIDE_FILE hides the new features;
+// - the outcome of each parse (G4.1c, `poll`): with SHOW_NOTIFICATIONS,
+//   "Starting Import: <name>" when it starts, then the same notice becomes
+//   "Finished Import: <name>", whose tap zooms to the file, or "Failed
+//   Import: <name>"; ZOOM_TO_FILE zooms on success. Any parse that fails,
+//   the launch scan's too, posts processFile's "Error processing file:
+//   <name>". The Overlay Manager refreshes after each;
+// - the File Overlays lists (`lists`), their visibility, GoTo and delete
+//   (FeatureDataStoreMapOverlay, FeatureSetHierarchyListItem,
+//   FileOverlayContentHandler). A delete is ImportReceiver.remove: the
+//   importer drops the file from the store, then the file is deleted;
+// - ImportFileSortedListener: a sorted file the store already has is gone
+//   to (its handler's goTo), whatever the flags, as 5.5 does.
+//
+// Engine calls are made on the main actor.
 
+import Combine
 import Foundation
+import MacTAKCot
 
 /// The engine calls the file overlays need (EngineBridge in the app).
 @MainActor
 public protocol OverlayEngine: AnyObject {
     func addOverlay(path: String, hint: String)
+    /// SpatialDbContentSource.importData, in the engine (G4.1c).
+    func importOverlay(path: String, hint: String, hide: Bool)
     func removeOverlay(path: String)
+    /// Shows or hides a file's root folder, or the file with no folder.
+    func setOverlayVisible(path: String, root: String?, visible: Bool)
     /// The store's files and types; nil until the store opens.
     func overlays() -> [(path: String, type: String)]?
+    /// OverlayStore.roots: eight fields a row; nil until the store opens.
+    /// `box` (west, south, east, north) is the field of view, or nil.
+    func overlayRoots(box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]?
+    /// What the engine's worker has done since the last call.
+    func overlayResults() -> [(kind: String, path: String, ok: Bool)]
+}
+
+/// How a notice looks: NotificationUtil's colours.
+public enum NoticeTone: Sendable, Equatable { case blue, green, red, white }
+
+/// 5.5's NotificationUtil, as the app posts notices.
+@MainActor
+public protocol ImportNotifier: AnyObject {
+    /// A notice; one posted again with the same id replaces it. A tap on a
+    /// notice with `zoomTo` goes to that file (ZOOM_TO_FILE_ACTION).
+    func post(id: String, title: String, message: String?, tone: NoticeTone, zoomTo: String?)
 }
 
 @MainActor
-public final class FileOverlays {
+public final class FileOverlays: ObservableObject {
     /// 5.5's atak/ directory for this copy of the app.
     public let atakDir: URL
     private var scanned = false
     /// The engine, once its store is open.
     private weak var engine: OverlayEngine?
     private var importers: [SpatialDbImporter] = []
+    private let manager: ImporterManager?
     /// Called once the launch scan's engine calls are made.
     public var onScanned: (() -> Void)?
+    /// The notices (NotificationUtil); nil posts none.
+    public weak var notifier: ImportNotifier?
+    /// Fits the map to points (ATAKUtilities.scaleToFit).
+    public var fit: (([CotPoint]) -> Void)?
+    /// The imports waiting for their parse, by path: their options and notice.
+    private var pending: [String: (options: ImportOptions, notice: String)] = [:]
+    private var nextNotice = 1
+    private func reserveNotice() -> String {
+        defer { nextNotice += 1 }
+        return "overlay-import-\(nextNotice)"
+    }
+    /// Bumped when the store changes: the Overlay Manager rebuilds.
+    @Published public private(set) var revision = 0
+
+    /// ImportFileSortedListener, for the resolvers (ImportResolvers).
+    public nonisolated let sortedListener: FileSortedListener
+    private let sorted = SortedListener()
 
     public init(atakDir: URL, importers manager: ImporterManager? = nil) {
         self.atakDir = atakDir
+        self.manager = manager
+        sortedListener = sorted
+        sorted.overlays = self
         guard let manager else { return }
         for source in SpatialDbContentSource.all {
             // XXX in 5.5 too: "resolve type v. content type post 3.3"
@@ -82,13 +138,19 @@ public final class FileOverlays {
         return true
     }
 
-    /// SpatialDbContentSource.importData: file: URIs only; a file the store
-    /// has is dropped first, then parsed with the source's provider.
-    func importData(_ uri: URL, source: SpatialDbContentSource) -> ImportResult {
-        guard uri.isFileURL, let engine, let stored = engine.overlays() else { return .failure }
-        let path = uri.path
-        if stored.contains(where: { $0.path == path }) { engine.removeOverlay(path: path) }
-        engine.addOverlay(path: path, hint: source.providerHint(for: uri))
+    // MARK: - importing
+
+    /// SpatialDbContentSource.importData: file: URIs only. The engine drops
+    /// a file it has and parses it again; `poll` hears how it went.
+    func importData(_ uri: URL, source: SpatialDbContentSource, options: ImportOptions) -> ImportResult {
+        guard uri.isFileURL, let engine else { return .failure }
+        let path = uri.path, notice = reserveNotice()
+        if options.showNotifications {
+            notifier?.post(id: notice, title: "Starting Import: \(uri.lastPathComponent)", message: nil,
+                           tone: .blue, zoomTo: nil)
+        }
+        pending[path] = (options, notice)
+        engine.importOverlay(path: path, hint: source.providerHint(for: uri), hide: options.hideFile)
         return .success
     }
 
@@ -97,6 +159,127 @@ public final class FileOverlays {
         guard let engine else { return false }
         engine.removeOverlay(path: uri.path)
         return true
+    }
+
+    /// What the engine has done since the last call: the notices, zoom to
+    /// file, and an Overlay Manager refresh. The app calls it each tick.
+    public func poll() {
+        guard let engine else { return }
+        let results = engine.overlayResults()
+        guard !results.isEmpty else { return }
+        for r in results where r.kind == "add" || r.kind == "import" {
+            parsed(r.path, ok: r.ok, imported: r.kind == "import")
+        }
+        revision += 1
+    }
+
+    private func parsed(_ path: String, ok: Bool, imported: Bool) {
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        if !ok {
+            // processFile's notifyUserOfError
+            notifier?.post(id: reserveNotice(), title: "Error processing file: \(name)",
+                           message: "Failed to parse \(name)", tone: .white, zoomTo: nil)
+        }
+        guard imported, let import_ = pending.removeValue(forKey: path) else { return }
+        if import_.options.showNotifications {
+            notifier?.post(id: import_.notice, title: (ok ? "Finished Import: " : "Failed Import: ") + name,
+                           message: nil, tone: ok ? .green : .red, zoomTo: ok ? path : nil)
+        }
+        if ok && import_.options.zoomToFile { goTo(path: path) }
+    }
+
+    // MARK: - the File Overlays lists
+
+    /// The lists under File Overlays, one per content source in 5.5's
+    /// order, their rows in the field of view `box` when one is given.
+    public func lists(in box: (west: Double, south: Double, east: Double, north: Double)? = nil) -> [FileOverlayList] {
+        guard let flat = engine?.overlayRoots(box: box) else { return [] }
+        let rows = Self.parseRoots(flat)
+        return SpatialDbContentSource.all.map { source in
+            FileOverlayList(type: source.type, title: source.groupName, icon: source.iconPath,
+                            rows: rows.filter { $0.type == source.type && $0.inView }.map(\.row))
+        }
+    }
+
+    /// OverlayStore.roots' rows: path, type, folder, shown, child count,
+    /// descendant count, bounds ("minX,minY,maxX,maxY" or ""), in view.
+    static func parseRoots(_ flat: [String]) -> [(type: String, row: FileOverlayRow, inView: Bool)] {
+        stride(from: 0, to: flat.count - flat.count % 8, by: 8).map { i in
+            let b = flat[i + 6].split(separator: ",").compactMap { Double($0) }
+            let bounds = b.count == 4 ? GeoBounds(south: b[1], west: b[0], north: b[3], east: b[2]) : nil
+            let row = FileOverlayRow(path: flat[i], folder: flat[i + 2], visible: flat[i + 3] == "1",
+                                     childCount: Int(flat[i + 4]) ?? 0, descendantCount: Int(flat[i + 5]) ?? 0,
+                                     bounds: bounds)
+            return (flat[i + 1], row, flat[i + 7] == "1")
+        }
+    }
+
+    /// Every row of one source, the field of view aside.
+    private func rows(ofType type: String) -> [FileOverlayRow] {
+        guard let flat = engine?.overlayRoots(box: nil) else { return [] }
+        return Self.parseRoots(flat).filter { $0.type == type }.map(\.row)
+    }
+
+    /// FeatureSetHierarchyListItem.setVisible.
+    public func setVisible(_ row: FileOverlayRow, _ visible: Bool) {
+        engine?.setOverlayVisible(path: row.path, root: row.folder, visible: visible)
+    }
+
+    /// FeatureDataStoreHierarchyListItem.setVisible: every feature set of
+    /// the source's type.
+    public func setVisible(type: String, _ visible: Bool) {
+        for path in Set(rows(ofType: type).map(\.path)) {
+            engine?.setOverlayVisible(path: path, root: nil, visible: visible)
+        }
+    }
+
+    /// FileOverlayContentHandler.goTo: fit the file's bounds; nothing
+    /// without them.
+    public func goTo(path: String) {
+        guard let flat = engine?.overlayRoots(box: nil),
+              let bounds = Self.parseRoots(flat).first(where: { $0.row.path == path })?.row.bounds else { return }
+        fit?(bounds.corners)
+    }
+
+    /// FeatureSetHierarchyListItem.delete: the row's file, from the store
+    /// and the disk (ImportReceiver.remove).
+    public func delete(_ row: FileOverlayRow) {
+        guard let type = engine?.overlayRoots(box: nil).map(Self.parseRoots)?
+            .first(where: { $0.row.path == row.path })?.type,
+              let source = SpatialDbContentSource.all.first(where: { $0.type == type }) else { return }
+        remove([row.path], source: source)
+    }
+
+    /// FeatureDataStoreMapOverlay.ListItem.delete: every file of the source.
+    public func delete(type: String) {
+        guard let source = SpatialDbContentSource.all.first(where: { $0.type == type }) else { return }
+        remove(Array(Set(rows(ofType: type).map(\.path))).sorted(), source: source)
+    }
+
+    /// ImportReceiver's DELETE: the importer for the source's content and
+    /// MIME type drops each file, which is then deleted from the disk.
+    private func remove(_ paths: [String], source: SpatialDbContentSource) {
+        guard let manager,
+              let importer = manager.findImporter(contentType: source.contentType, mime: source.fileMimeType)
+        else {
+            NSLog("FileOverlays: no importer to delete \(source.contentType) files")
+            return
+        }
+        for path in paths {
+            let uri = URL(fileURLWithPath: path)
+            _ = importer.deleteData(uri, mime: source.fileMimeType)
+            try? FileManager.default.removeItem(at: uri)
+        }
+    }
+
+    /// ImportFileSortedListener: a sorted file the store has is gone to.
+    private final class SortedListener: FileSortedListener, @unchecked Sendable {
+        weak var overlays: FileOverlays?
+
+        func onFileSorted(_ n: ImportResolver.FileSortedNotification) {
+            guard !n.dstUri.isEmpty, let uri = URL(string: n.dstUri) else { return }
+            Task { @MainActor [weak overlays] in overlays?.goTo(path: uri.path) }
+        }
     }
 }
 
@@ -116,7 +299,7 @@ final class SpatialDbImporter: Importer {
     var supportedMIMETypes: Set<String> { source.supportedMIMETypes }
 
     func importData(_ uri: URL, mime: String, options: ImportOptions) -> ImportResult {
-        overlays.importData(uri, source: source)
+        overlays.importData(uri, source: source, options: options)
     }
 
     func deleteData(_ uri: URL, mime: String) -> Bool {

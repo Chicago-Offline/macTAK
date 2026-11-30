@@ -157,14 +157,3 @@ final class FileOverlaysTests: XCTestCase {
         }
     }
 }
-
-@MainActor
-private final class FakeOverlayEngine: OverlayEngine {
-    var stored: [(path: String, type: String)]?
-    var added: [(path: String, hint: String)] = []
-    var removed: [String] = []
-
-    func addOverlay(path: String, hint: String) { added.append((path, hint)) }
-    func removeOverlay(path: String) { removed.append(path) }
-    func overlays() -> [(path: String, type: String)]? { stored }
-}

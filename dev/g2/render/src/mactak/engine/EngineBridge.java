@@ -114,6 +114,20 @@ public final class EngineBridge {
     /** The marker within {@code radius} pixels of a pixel (upper-left origin), or null. */
     public static String markerAt(float x, float y, float radius) { return WindowApp.markerAt(x, y, radius); }
 
+    /**
+     * Parse a file into the file overlays' store, or refresh it (G4.1a): 5.5's
+     * {@code SpatialDbContentSource.processFile}. {@code hint} names the
+     * provider ("ogr", "falconview", "MVT"). The work runs off the render
+     * thread; {@link #overlays} shows it once done.
+     */
+    public static void addOverlay(String path, String hint) { WindowApp.addOverlay(path, hint); }
+
+    /** Drop a file from the file overlays' store (G4.1a). */
+    public static void removeOverlay(String path) { WindowApp.removeOverlay(path); }
+
+    /** The file overlays' store: path, type, path, type ...; null until it opens (G4.1a). */
+    public static String[] overlays() { return WindowApp.overlays(); }
+
     /** Whether the map takes markers yet; the host resends them all once it does. */
     public static boolean markersReady() { return WindowApp.markersReady(); }
 

@@ -162,6 +162,27 @@ public final class JNI {
         try check("calling a static String method")
         guard let js else { return nil }
         defer { deleteLocalRef(js) }
+        return try string(js)
+    }
+
+    /// A static method returning String[]: its values (a null element reads
+    /// as ""), or nil for null. Every local reference is freed here.
+    public func callStaticStrings(_ cls: jclass, _ mid: jmethodID, _ args: [jvalue] = []) throws -> [String]? {
+        var a = args
+        let arr = a.withUnsafeMutableBufferPointer { f.CallStaticObjectMethodA!(env, cls, mid, $0.baseAddress) }
+        try check("calling a static String[] method")
+        guard let arr else { return nil }
+        defer { deleteLocalRef(arr) }
+        return try (0..<f.GetArrayLength!(env, arr)).map { i in
+            let js = f.GetObjectArrayElement!(env, arr, i)
+            try check("reading a String[]")
+            guard let js else { return "" }
+            defer { deleteLocalRef(js) }
+            return try string(js)
+        }
+    }
+
+    private func string(_ js: jobject) throws -> String {
         guard let chars = f.GetStringUTFChars!(env, js, nil) else { throw JNIError("GetStringUTFChars returned null") }
         defer { f.ReleaseStringUTFChars!(env, js, chars) }
         return String(cString: chars)

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- G4.1a's overlay fixture (dev/g4/test/overlay-store.sh): one red line,
+     8 px wide, east-west across 37.795 N in San Francisco. KML colours are
+     aabbggrr, so ff0000ff is opaque red. -->
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>overlay-line</name>
+    <Style id="red">
+      <LineStyle>
+        <color>ff0000ff</color>
+        <width>8</width>
+      </LineStyle>
+    </Style>
+    <Placemark>
+      <name>G4.1a line</name>
+      <styleUrl>#red</styleUrl>
+      <LineString>
+        <coordinates>-122.4462,37.7950,0 -122.4438,37.7950,0</coordinates>
+      </LineString>
+    </Placemark>
+  </Document>
+</kml>

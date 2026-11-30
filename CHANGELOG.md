@@ -25,6 +25,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   API is takkernel `shared`'s `gov.tak.api.importfiles` resolvers; the
   app's `Import*Sort` classes are deprecated. The roadmap now names the
   resolvers.
+- The file overlays' store (G4.1a), as ATAK 5.5's `WktMapComponent` keeps
+  it. The engine opens one feature store at `Databases/spatial2.sqlite`
+  under the app's ATAK directory (`Application Support/macTAK`), with its
+  "Spatial Database" layer, and registers FalconView and OGR as 5.5 does.
+  `EngineBridge` can add, remove and list its files, and adds parse off
+  the render thread. At launch the app drops stored files that are gone
+  and scans `overlays/` with Swift ports of 5.5's eight content sources
+  (KML/KMZ, SHP, GPX, GML, GeoJSON, LPT, DRW, MVT). A CI render gate
+  (`dev/g4/test/overlay-store.sh`) adds a KML while the map runs, then
+  relaunches, removes it, and relaunches again.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks
@@ -38,6 +48,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The app's map no longer opens on a bundled vector layer (G4.1a): its
+  overlays are the files in its ATAK directory's `overlays/` and store,
+  as in 5.5. `app/bundle.sh` drops `--layer` and the San Francisco
+  landmarks fixture, and `launch.json` drops `layers`. The G2 harness
+  keeps `--layer`.
 - The altitude checks and the stale time are 5.5's, once each (G3
   clean-code audit, item d). Seven places checked an altitude or an
   error against CoT's unknown value (`9999999`) themselves. Now the CoT side uses

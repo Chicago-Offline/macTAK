@@ -88,6 +88,14 @@ public final class RenderSmoke {
       + "                it back as it was, render, and check --expect-run again (G3.11b: an\n"
       + "                item the Overlay Manager hides leaves the map, and comes back; repeatable)\n"
       + "  --expect-hidden-run SPEC  as --expect-run, checked while the --hide items are off\n"
+      + "  --atak-dir DIR  open the file overlays' store under DIR (G4.1a, OverlayStore:\n"
+      + "                DIR/Databases/spatial2.sqlite) and draw its layer; a store kept from an\n"
+      + "                earlier run draws what it holds\n"
+      + "  --add-overlay FILE[,HINT]  after the first frame, parse FILE into that store with the\n"
+      + "                provider HINT (default ogr), as the app does at run time (repeatable)\n"
+      + "  --remove-overlay FILE  once the checks above are made, drop FILE from the store,\n"
+      + "                render, and check --expect-removed-run (repeatable)\n"
+      + "  --expect-removed-run SPEC  as --expect-run, checked once the --remove-overlay files are gone\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -158,6 +166,10 @@ public final class RenderSmoke {
         final java.util.List<RunExpectation> runs = new java.util.ArrayList<>();
         final java.util.List<String> hides = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> hiddenRuns = new java.util.ArrayList<>();
+        String atakDir = null;
+        final java.util.List<String> overlayAdds = new java.util.ArrayList<>();
+        final java.util.List<File> overlayRemoves = new java.util.ArrayList<>();
+        final java.util.List<RunExpectation> removedRuns = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -193,6 +205,10 @@ public final class RenderSmoke {
                     case "--expect-run": runs.add(RunExpectation.parse(args[++i])); break;
                     case "--hide": hides.add(args[++i]); break;
                     case "--expect-hidden-run": hiddenRuns.add(RunExpectation.parse(args[++i])); break;
+                    case "--atak-dir": atakDir = args[++i]; break;
+                    case "--add-overlay": overlayAdds.add(args[++i]); break;
+                    case "--remove-overlay": overlayRemoves.add(new File(args[++i])); break;
+                    case "--expect-removed-run": removedRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -360,6 +376,18 @@ public final class RenderSmoke {
             globe.addLayer(new FeatureLayer3("mactak-layer", store.dataStore()));
             frame = b;   // vector bounds win: that's what the fixture is about
         }
+        // --atak-dir: G4.1a's file overlays' store, as WindowApp opens it for the app
+        OverlayStore overlays = null;
+        boolean overlaysHeld = false;
+        if (atakDir != null) {
+            overlays = new OverlayStore(new File(atakDir));
+            globe.addLayer(overlays.layer());
+            overlaysHeld = overlays.files().length > 0;
+            System.out.println("render-smoke: overlay store holds " + describeOverlays(overlays));
+        } else if (!overlayAdds.isEmpty() || !overlayRemoves.isEmpty()) {
+            System.err.println("render-smoke: --add-overlay and --remove-overlay need --atak-dir");
+            System.exit(2);
+        }
         // --marker, --line, --polyline: G3.7b's marker layer, over the data layers as the app adds it
         MapMarkers markers = null;
         // how each item was put, to put a --hide item back as it was
@@ -427,8 +455,10 @@ public final class RenderSmoke {
         // generous cap — until content pixels have actually appeared.
         // elevation is content too: the terrain renderer loads its tiles asynchronously
         // and so are markers: their icons load on the engine's loader threads
+        final boolean hasOverlays = overlaysHeld || !overlayAdds.isEmpty();
         boolean hasContent = !layers.isEmpty() || !basemaps.isEmpty() || !attached.isEmpty() || !markerSpecs.isEmpty()
-                || !lineSpecs.isEmpty() || !polylineSpecs.isEmpty();
+                || !lineSpecs.isEmpty() || !polylineSpecs.isEmpty() || hasOverlays;
+        boolean overlaysAdded = true;
         long deadline = System.currentTimeMillis() + (hasContent ? settleMs : 0);
         long cap = System.currentTimeMillis() + (hasContent ? Math.max(settleMs * 5, 15000) : 0);
         boolean contentSeen = !hasContent;
@@ -468,6 +498,15 @@ public final class RenderSmoke {
             view.render();
             NativeEgl.finish();
             rendered++;
+            if (rendered == 1 && overlays != null) {   // --add-overlay: while the map runs, as the app adds
+                for (String spec : overlayAdds) {
+                    final int comma = spec.lastIndexOf(',');
+                    final File f = new File(comma < 0 ? spec : spec.substring(0, comma));
+                    final boolean ok = overlays.add(f, comma < 0 ? "ogr" : spec.substring(comma + 1));
+                    System.out.println("render-smoke: overlay " + f.getName() + (ok ? " added" : " NOT added"));
+                    overlaysAdded &= ok;
+                }
+            }
             int err;
             while ((err = NativeEgl.getGlError()) != 0) {
                 glErrors++;
@@ -476,7 +515,7 @@ public final class RenderSmoke {
             if (hasContent) {
                 if (rendered % 4 == 0)      // poll: has the async content landed?
                     contentSeen = NativeEgl.readPixels(px) && countNonClear(px, w, h)
-                            >= ContentGate.requiredPixels(w, h, !layers.isEmpty(), !basemaps.isEmpty())
+                            >= ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty())
                             && (attached.isEmpty() || ElevationChecks.terrainUnderRays(view, w, h));
                 try { Thread.sleep(16); } catch (InterruptedException e) { break; }
             }
@@ -538,6 +577,17 @@ public final class RenderSmoke {
                 hideHolds &= r.check(view, px, w, h);
         }
 
+        // --remove-overlay: the files leave the store, and their features the map
+        boolean removeHolds = true;
+        if (!overlayRemoves.isEmpty() && overlays != null) {
+            for (File f : overlayRemoves) overlays.remove(f);
+            glErrors += renderFor(ctx, view, frames, settleMs);
+            readOk &= NativeEgl.readPixels(px);
+            System.out.println("render-smoke: overlays removed; the store holds " + describeOverlays(overlays));
+            for (RunExpectation r : removedRuns)
+                removeHolds &= r.check(view, px, w, h);
+        }
+
         if (out != null) {
             try {
                 if (out.toLowerCase().endsWith(".png")) writePng(out, px, w, h); else writePpm(out, px, w, h);
@@ -551,6 +601,7 @@ public final class RenderSmoke {
         // before exit, or C++ static teardown crashes (ElevationSources.detach, G2 trap #73)
         for (com.atakmap.map.elevation.ElevationSource e : attached) ElevationSources.detach(e);
         if (store != null) store.close();
+        if (overlays != null) overlays.dispose();
         if (rasterStore != null) rasterStore.dispose();
         NativeEgl.release();
         NativeEgl.destroy();
@@ -565,16 +616,20 @@ public final class RenderSmoke {
             System.err.println("render-smoke: FAIL: no frame was ever presented");
         if (windowMode && swapFails > 0)
             System.err.println("render-smoke: FAIL: " + swapFails + " of " + (presented + swapFails) + " presents failed");
-        final long required = ContentGate.requiredPixels(w, h, !layers.isEmpty(), !basemaps.isEmpty());
+        final long required = ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty());
         boolean pass = readOk && glErrors == 0 && sentinel == 0 && resizeSeen
                 && content >= required && windowOk && expectationsHold && picksHold && heightsHold && terrainHolds
-                && hideHolds;
+                && hideHolds && overlaysAdded && removeHolds;
         if (content < required)
             System.err.println("render-smoke: FAIL: " + ContentGate.failure(content, required, w, h, !basemaps.isEmpty()));
         if (!expectationsHold)
             System.err.println("render-smoke: FAIL: a pixel over a known ground point has the wrong colour (--expect)");
         if (!hideHolds)
             System.err.println("render-smoke: FAIL: a hidden item's pixels didn't go, or didn't come back (--hide)");
+        if (!overlaysAdded)
+            System.err.println("render-smoke: FAIL: no provider took an --add-overlay file");
+        if (!removeHolds)
+            System.err.println("render-smoke: FAIL: a removed overlay's pixels are still there (--remove-overlay)");
         if (!picksHold)
             System.err.println("render-smoke: FAIL: a click came back as the wrong place or marker (--expect-ground, --expect-marker)");
         if (!heightsHold)
@@ -583,6 +638,16 @@ public final class RenderSmoke {
             System.err.println("render-smoke: FAIL: the terrain renderer did not draw the elevation (ray casts missed the terrain mesh)");
         System.out.println(pass ? "render-smoke: PASS" : "render-smoke: FAIL");
         System.exit(pass ? 0 : 1);
+    }
+
+    /** The store's files by name and type, for the log: "line.kml (kml)", or "nothing". */
+    private static String describeOverlays(OverlayStore o) {
+        final String[] f = o.files();
+        if (f.length == 0) return "nothing";
+        final StringBuilder sb = new StringBuilder();
+        for (int i = 0; i + 1 < f.length; i += 2)
+            sb.append(i == 0 ? "" : ", ").append(new File(f[i]).getName()).append(" (").append(f[i + 1]).append(')');
+        return sb.toString();
     }
 
     /**

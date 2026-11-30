@@ -141,6 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("macTAK: no chat history: \(error)")
             chatStore = nil
         }
+        // The file overlays' ATAK directory, one per suite too (G4.1a).
+        do {
+            host.fileOverlays = FileOverlays(atakDir: try FileOverlays.appDirectory(suite: suite))
+        } catch {
+            NSLog("macTAK: no file overlays: \(error)")
+        }
         // The map items kept across launches, one file per suite too (G3.9a).
         let mapItemStore: MapItemStore?
         do {

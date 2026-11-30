@@ -39,6 +39,9 @@ final class EngineHost: ObservableObject {
     /// The menu for a right-click on a route line, or nil.
     var lineMenu: ((RouteHit) -> NSMenu?)?
     private var dragged: String?
+    /// The file overlays (G4.1a): their store opens under its ATAK
+    /// directory, and its launch scan runs once the store is open.
+    var fileOverlays: FileOverlays?
 
     /// Start the engine on `view` (once per process: a process gets one JVM).
     func attach(_ view: MetalView) {
@@ -55,7 +58,8 @@ final class EngineHost: ObservableObject {
                 exit(2)
             }
             let (w, h) = view.pixelSize
-            try engine.start(layer: view.metalLayer, width: w, height: h, dpi: view.dpi, config: launch.mapConfig)
+            try engine.start(layer: view.metalLayer, width: w, height: h, dpi: view.dpi,
+                             config: launch.mapConfig(atakDir: fileOverlays?.atakDir.path))
             view.connect(to: engine)
             view.onClick = { [weak self, weak view] x, y in
                 guard let self, let view else { return }
@@ -185,7 +189,9 @@ final class EngineHost: ObservableObject {
         guard let engine else { return }
         switch engine.pollStatus() {
         case .rendering: break
-        case .frameDone: if state != .running { state = .running }
+        case .frameDone:
+            if state != .running { state = .running }
+            fileOverlays?.scanWhenReady(engine)
         case .exited:
             poll?.invalidate()
             if case .failed = state { return }
@@ -215,3 +221,6 @@ final class EngineHost: ObservableObject {
         }
     }
 }
+
+/// The file overlays reach the engine's store through the bridge (G4.1a).
+extension EngineBridge: OverlayEngine {}

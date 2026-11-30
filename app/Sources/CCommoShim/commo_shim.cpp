@@ -674,8 +674,11 @@ size_t collect(char *data, size_t size, size_t count, void *context) {
 
 extern "C" int mactak_commo_https_get(const char *url, const char *user, const char *password,
                                       const uint8_t *ca_pem, size_t ca_len, int verify_host,
+                                      const uint8_t *client_p12, size_t client_len,
+                                      const char *client_password,
                                       size_t max_bytes, long timeout_s,
                                       long *status, uint8_t **body, size_t *body_len,
+                                      char *content_type, size_t content_type_len,
                                       char *err, size_t errlen) {
     if (!url || !status || !body || !body_len) {
         setError(err, errlen, "a URL and places for the status and body are required");
@@ -705,6 +708,12 @@ extern "C" int mactak_commo_https_get(const char *url, const char *user, const c
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_s);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, collect);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &download);
+    curl_blob client{const_cast<uint8_t *>(client_p12), client_len, CURL_BLOB_COPY};
+    if (client_p12 && client_len) {
+        curl_easy_setopt(curl, CURLOPT_SSLCERT_BLOB, &client);
+        curl_easy_setopt(curl, CURLOPT_SSLCERTTYPE, "P12");
+        curl_easy_setopt(curl, CURLOPT_KEYPASSWD, client_password ? client_password : "");
+    }
     if (user) {
         curl_easy_setopt(curl, CURLOPT_HTTPAUTH, static_cast<long>(CURLAUTH_BASIC));
         curl_easy_setopt(curl, CURLOPT_USERNAME, user);
@@ -713,6 +722,11 @@ extern "C" int mactak_commo_https_get(const char *url, const char *user, const c
     const CURLcode rc = curl_easy_perform(curl);
     long code = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+    if (content_type && content_type_len) {
+        const char *type = nullptr;
+        curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &type);
+        std::snprintf(content_type, content_type_len, "%s", type ? type : "");
+    }
     curl_easy_cleanup(curl);
     if (download.overflowed) {
         setError(err, errlen, "the response is larger than " + std::to_string(max_bytes) + " bytes");

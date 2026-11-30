@@ -48,6 +48,14 @@
 //   (getDescendantCount is the features); a row's is its own counts. A
 //   search finds no file rows: 5.5's finds features, whose rows come with
 //   G4.2c.
+// - Network Resources (G4.1d; ImportManagerMapOverlay, order 8): a row per
+//   remote resource (RemoteResourceListItem), its sub-links under it, by
+//   title; hidden when empty. A row has no place, so the field of view
+//   keeps it; Self-Authored (MapItemFilter: not a map item) keeps only a
+//   row with sub-links, and of those only theirs with sub-links. The list
+//   and a row count their rows, never "including sub-items"
+//   (getDescendantCount is getChildCount). A search finds a top row whose
+//   title, URL or type holds the term (the list's find, no deeper).
 
 import Foundation
 
@@ -58,6 +66,8 @@ public enum OverlayTree {
     public static let routesID = "routes"
     /// MapOverlayParent's id for the file overlays.
     public static let fileOverlaysID = "fileoverlays"
+    /// ImportManagerMapOverlay's identifier.
+    public static let networkResourcesID = "com.atakmap.android.importfiles.ui.ImportManagerMapOverlay"
 
     public enum Sort: Sendable, Equatable {
         case alphabetical
@@ -109,6 +119,9 @@ public enum OverlayTree {
         /// The counts 5.5 gives a list it doesn't build rows for (a file
         /// row's, a source list's features); nil to count the rows.
         var counts: (child: Int, descendant: Int)?
+        /// A Network Resources row, and the URLs from the top row to it.
+        public var remote: NetworkResourceRow?
+        public var remoteTrail: [String] = []
 
         enum Kind: Sendable, Equatable {
             case item
@@ -121,6 +134,8 @@ public enum OverlayTree {
             /// FeatureDataStoreHierarchyListItem and its rows: their finds
             /// search features (G4.2c).
             case features
+            /// ImportManagerMapOverlay's list and RemoteResourceListItems.
+            case resources
         }
 
         public static func == (a: Node, b: Node) -> Bool {
@@ -128,6 +143,7 @@ public enum OverlayTree {
                 && a.item == b.item && a.children == b.children && a.order == b.order && a.kind == b.kind
                 && a.file == b.file && a.fileSource == b.fileSource
                 && a.counts?.child == b.counts?.child && a.counts?.descendant == b.counts?.descendant
+                && a.remote == b.remote && a.remoteTrail == b.remoteTrail
         }
 
         public var isList: Bool { children != nil }
@@ -170,7 +186,8 @@ public enum OverlayTree {
     // MARK: - building
 
     /// The top-level lists over `items`, empty ones hidden.
-    public static func build(_ items: [OverlayItem], files: [FileOverlayList] = [], filters: Filters = Filters(),
+    public static func build(_ items: [OverlayItem], files: [FileOverlayList] = [],
+                             resources: [NetworkResourceRow] = [], filters: Filters = Filters(),
                              sort: Sort = .alphabetical, overlays: [OverlayConfig] = OverlayConfig.atak) -> [Node] {
         var placed: [String: [OverlayItem]] = [:]
         for item in items where filters.accept(item) {
@@ -192,6 +209,7 @@ public enum OverlayTree {
         let fileLists = files.map { builder.files($0, rows: filters.author == nil ? $0.rows : []) }
         top.append(builder.parent(id: fileOverlaysID, title: "File Overlays",
                                   icon: OverlayTree.drawable("ic_menu_overlays"), order: 9, children: fileLists))
+        top.append(builder.resources(resources, selfAuthored: filters.author != nil))
         return top.filter { !$0.isHiddenEmpty }.sorted(by: alphabetical)
     }
 
@@ -239,6 +257,33 @@ public enum OverlayTree {
             return n
         }
 
+        /// ImportManagerMapOverlay's list: a row per resource, with its
+        /// sub-links (RemoteResourceListItem), by title.
+        func resources(_ rows: [NetworkResourceRow], selfAuthored: Bool) -> Node {
+            let here = "/" + networkResourcesID
+            let children = resourceRows(rows, path: here, trail: [], selfAuthored: selfAuthored)
+            var n = Node(id: here, uid: networkResourcesID, title: "Network Resources",
+                         icon: OverlayTree.drawable("ic_menu_import_file"), children: children, order: 8,
+                         kind: .resources)
+            n.counts = (children.count, children.count)
+            return n
+        }
+
+        private func resourceRows(_ rows: [NetworkResourceRow], path: String, trail: [String],
+                                  selfAuthored: Bool) -> [Node] {
+            rows.filter { !selfAuthored || !$0.children.isEmpty }.map { row in
+                let here = path + "/" + row.uid
+                let below = trail + [row.uid]
+                let children = row.children.isEmpty ? nil
+                    : resourceRows(row.children, path: here, trail: below, selfAuthored: selfAuthored)
+                var n = Node(id: here, uid: row.uid, title: row.title, children: children, order: -1, kind: .resources)
+                n.remote = row
+                n.remoteTrail = below
+                if let children { n.counts = (children.count, children.count) }
+                return n
+            }.sorted(by: alphabetical)
+        }
+
         func rows(_ items: [OverlayItem], path: String) -> [Node] {
             items.map { Node(id: path + "/" + $0.id, uid: $0.id, title: $0.title, item: $0, order: -1) }
                 .sorted(by: OverlayTree.order(sort))
@@ -268,6 +313,13 @@ public enum OverlayTree {
         switch list.kind {
         case .item, .features:
             return []
+        case .resources:
+            // RemoteResourcesOverlayListModel: a top row by title, URL or type.
+            guard list.remote == nil else { return [] }
+            return rows.filter { row in
+                guard let r = row.remote, r.valid else { return false }
+                return [r.title, r.url ?? "", r.type ?? ""].contains { $0.lowercased().contains(term) }
+            }
         case .parent:
             // MapOverlayParent: its lists' finds, not their titles.
             return rows.flatMap { find(term, in: $0) }

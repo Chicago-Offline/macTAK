@@ -151,29 +151,40 @@ public enum TakHTTPS {
     public struct Response: Sendable {
         public let status: Int
         public let body: Data
+        /// The reply's Content-Type; nil without one.
+        public let contentType: String?
     }
 
     /// GETs `url` trusting only the PEM certificates in `caPEM`, with basic
-    /// auth when `user` is given; https only, no redirects, at most
-    /// `maxBytes` of body.
+    /// auth when `user` is given and the client certificate `client` (a
+    /// PKCS#12 and its password) when given; https only, no redirects, at
+    /// most `maxBytes` of body.
     public static func get(_ url: URL, user: String? = nil, password: String? = nil, caPEM: Data,
-                           verifyHost: Bool, maxBytes: Int = 64 << 20,
-                           timeoutSeconds: Int = 60) async throws -> Response {
+                           verifyHost: Bool, client: (pkcs12: Data, password: String)? = nil,
+                           maxBytes: Int = 64 << 20, timeoutSeconds: Int = 60) async throws -> Response {
         try CommoClient.initLibraries()
+        let clientP12 = client?.pkcs12 ?? Data(), clientPassword = client?.password
         return try await Task.detached {   // curl blocks: keep it off the caller's executor
             var status = 0
             var body: UnsafeMutablePointer<UInt8>?
             var count = 0
+            var type = [CChar](repeating: 0, count: 256)
             try caPEM.withUnsafeBytes { ca in
-                try CommoClient.check { err, len in
-                    mactak_commo_https_get(url.absoluteString, user, password,
-                                           ca.bindMemory(to: UInt8.self).baseAddress, ca.count,
-                                           verifyHost ? 1 : 0, maxBytes, timeoutSeconds,
-                                           &status, &body, &count, err, len)
+                try clientP12.withUnsafeBytes { p12 in
+                    try CommoClient.check { err, len in
+                        mactak_commo_https_get(url.absoluteString, user, password,
+                                               ca.bindMemory(to: UInt8.self).baseAddress, ca.count,
+                                               verifyHost ? 1 : 0,
+                                               p12.isEmpty ? nil : p12.bindMemory(to: UInt8.self).baseAddress,
+                                               p12.count, clientPassword, maxBytes, timeoutSeconds,
+                                               &status, &body, &count, &type, type.count, err, len)
+                    }
                 }
             }
             defer { mactak_commo_free(body) }
-            return Response(status: status, body: body.map { Data(bytes: $0, count: count) } ?? Data())
+            let contentType = String(cString: type)
+            return Response(status: status, body: body.map { Data(bytes: $0, count: count) } ?? Data(),
+                            contentType: contentType.isEmpty ? nil : contentType)
         }.value
     }
 }

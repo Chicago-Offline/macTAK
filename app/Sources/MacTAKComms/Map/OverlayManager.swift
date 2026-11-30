@@ -28,6 +28,11 @@
 // Its eye sets every feature set of its type, those out of view too; a
 // delete takes a row's file, or every file of a source list, off the store
 // and the disk.
+//
+// Network Resources (G4.1d): a row's eye is its file's overlay and its
+// sub-links', shown when any is, never partly (5.5's VisibilityMultiplexer
+// is binary); a row whose files aren't in the store has none. A delete is
+// the resource's, content and configuration (RemoteResourceListItem.delete).
 
 import Combine
 import Foundation
@@ -50,6 +55,8 @@ public final class OverlayManager: ObservableObject {
     private var watch: AnyCancellable?
     /// The file overlays (G4.1c), once the app has them.
     public weak var files: FileOverlays?
+    /// The Network Resources (G4.1d), once the app has them.
+    public weak var resources: NetworkResources?
 
     public init(items: MapItems, routeEditor: RouteEditor, pointEditor: PointEditor) {
         contacts = items.contacts
@@ -87,14 +94,22 @@ public final class OverlayManager: ObservableObject {
 
     // MARK: - visibility
 
+    /// Whether the row has an eye: a resource row needs its files in the store.
+    public func hasVisibility(_ node: OverlayTree.Node) -> Bool {
+        if let row = node.remote { return row.visible != nil }
+        if node.uid == OverlayTree.networkResourcesID { return node.children?.contains(where: hasVisibility) ?? false }
+        return true
+    }
+
     public func visibility(of node: OverlayTree.Node) -> Visibility {
         if let row = node.file { return row.visible ? .visible : .hidden }
+        if let row = node.remote { return row.visible == true ? .visible : .hidden }
         if node.fileSource != nil {
             return node.children?.contains { $0.file?.visible == true } == true ? .visible : .hidden
         }
         guard let children = node.children else { return visibility.isVisible(node.uid) ? .visible : .hidden }
         var partial = false, all = true
-        for child in children {
+        for child in children where hasVisibility(child) {
             let state = visibility(of: child)
             partial = partial || state != .hidden
             all = all && state == .visible
@@ -107,6 +122,7 @@ public final class OverlayManager: ObservableObject {
     public func setVisible(_ node: OverlayTree.Node, _ visible: Bool) {
         if let row = node.file { return files?.setVisible(row, visible) ?? () }
         if let type = node.fileSource { return files?.setVisible(type: type, visible) ?? () }
+        if let row = node.remote { return resources?.setVisible(row, visible) ?? () }
         if let children = node.children {
             for child in children { setVisible(child, visible) }
             return
@@ -123,7 +139,9 @@ public final class OverlayManager: ObservableObject {
     /// Deletes each item, and every row of each list.
     public func delete(_ nodes: [OverlayTree.Node]) {
         for node in nodes {
-            if let type = node.fileSource {
+            if node.remote != nil {
+                if let r = resources?.resource(trail: node.remoteTrail) { resources?.delete(r, contentOnly: false) }
+            } else if let type = node.fileSource {
                 files?.delete(type: type)
             } else if let row = node.file {
                 files?.delete(row)

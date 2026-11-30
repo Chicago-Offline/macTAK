@@ -32,6 +32,14 @@
 //   disk too. 5.5 opens a row onto its folders and features; those rows
 //   come with feature details (G4.2c), so a click does nothing yet.
 //
+// - Network Resources (G4.1d): a row per remote resource, its status dot
+//   (green when its file is here, else red), its type and sub-links, an eye
+//   once its files are imported, and 5.5's buttons: Download (or Stream
+//   with a refresh; "Verify Download" first), Edit, and Delete ("Verify
+//   Delete": local content only, or content and configuration). Share
+//   sends a mission package, which comes with G4.5c. The list's + opens
+//   the Import Manager, as its header's button does.
+//
 // What each action does to the items is OverlayManager's (MacTAKComms),
 // which the tests drive; the map leaves hidden items off (MapMarkerSync).
 
@@ -73,6 +81,12 @@ final class OverlayManagerModel: ObservableObject {
     @Published var confirmingDelete = false
     @Published var sendingLine: RangeBearingLine?
     @Published var sendFailure: String?
+    /// The resource rows waiting on "Verify Download" and "Verify Delete".
+    @Published var verifyingDownload: OverlayTree.Node?
+    @Published var verifyingDelete: OverlayTree.Node?
+    /// Opens the Import Manager (the list's add button) and the edit dialog.
+    var showImportManager: (() -> Void)?
+    var editResource: ((RemoteResource) -> Void)?
     /// The tree as last built: the lists, or a search's results.
     @Published private(set) var rows: [OverlayTree.Node] = []
 
@@ -105,6 +119,9 @@ final class OverlayManagerModel: ObservableObject {
         if let files = overlays.files {
             watches.append(files.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
         }
+        if let resources = overlays.resources {
+            watches.append(resources.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
+        }
         // the view moves and things move: the filter and the distances follow (onMapMoved)
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -132,7 +149,9 @@ final class OverlayManagerModel: ObservableObject {
         if !showAll, let v = view { filters.fieldOfView = Self.fieldOfView(v) }
         if selfAuthored { filters.author = connections.uid }
         let files = overlays.files?.lists(in: filters.fieldOfView?.box) ?? []
-        let tree = OverlayTree.build(overlays.items(), files: files, filters: filters, sort: treeSort(view))
+        let resources = overlays.resources?.rows() ?? []
+        let tree = OverlayTree.build(overlays.items(), files: files, resources: resources, filters: filters,
+                                     sort: treeSort(view))
         let next = search.isEmpty ? tree : OverlayTree.search(search, in: tree, sort: treeSort(view))
         if next != rows { rows = next }
         if let s = selected, !Self.contains(tree, uid: s) { selected = nil }
@@ -176,6 +195,9 @@ final class OverlayManagerModel: ObservableObject {
     /// The item's icon: a marker's as the map draws it, a line's and a
     /// route's 5.5 drawables in their colour; a list's from its overlay.
     func icon(_ node: OverlayTree.Node) -> (uri: String, color: UInt32?)? {
+        if let row = node.remote {
+            return row.valid ? (OverlayTree.drawable("importmgr_status"), row.downloaded ? 0xFF00_C000 : 0xFFE0_0000) : nil
+        }
         guard let item = node.item else {
             return node.icon.map { ($0, node.iconColor.flatMap(AndroidColor.parse)) }
         }
@@ -193,6 +215,7 @@ final class OverlayManagerModel: ObservableObject {
     /// Under the title: a list's count; a route's first point; else the
     /// item's position, and its range, bearing and altitude from you.
     func description(_ node: OverlayTree.Node) -> (position: String, rangeBearing: String?)? {
+        if let row = node.remote { return (row.description, nil) }
         if let count = node.countText { return (count, nil) }
         guard let item = node.item else { return nil }
         if let route = connections.routes[item.id] {
@@ -207,6 +230,8 @@ final class OverlayManagerModel: ObservableObject {
     // MARK: - visibility
 
     func visibility(_ node: OverlayTree.Node) -> OverlayManager.Visibility { overlays.visibility(of: node) }
+
+    func hasVisibility(_ node: OverlayTree.Node) -> Bool { overlays.hasVisibility(node) }
 
     /// The eye: anything shown hides, a hidden one shows.
     func toggleVisible(_ node: OverlayTree.Node) {
@@ -244,6 +269,46 @@ final class OverlayManagerModel: ObservableObject {
         if !overlays.isVisible(node) { overlays.setVisible(node, true) }
         // what the radial and details widgets open here
         if connections.pointEditor.canEdit(item.id) { pointActions.details(item.id) }
+    }
+
+    // MARK: - Network Resources
+
+    private func resource(_ node: OverlayTree.Node) -> RemoteResource? {
+        overlays.resources?.resource(trail: node.remoteTrail)
+    }
+
+    /// The Download (or Stream) button's verb.
+    func downloadVerb(_ node: OverlayTree.Node) -> String {
+        (resource(node)?.refreshSeconds ?? 0) < 1 ? "Download" : "Stream"
+    }
+
+    func downloadMessage(_ node: OverlayTree.Node) -> String {
+        let name = resource(node)?.name ?? ""
+        return downloadVerb(node) == "Download" ? "Download remote Resource '\(name)' to local device?"
+            : "Begin streaming remote Resource '\(name)' to local device?"
+    }
+
+    func download(_ node: OverlayTree.Node) {
+        if let r = resource(node) { overlays.resources?.download(r, showNotifications: true) }
+    }
+
+    func edit(_ node: OverlayTree.Node) {
+        if let r = resource(node) { editResource?(r) }
+    }
+
+    func deleteMessage(_ node: OverlayTree.Node) -> String {
+        "Delete '\(resource(node)?.name ?? "")' local content only, or remove the resource configuration also?"
+    }
+
+    func deleteResource(_ node: OverlayTree.Node, contentOnly: Bool) {
+        if let r = resource(node) { overlays.resources?.delete(r, contentOnly: contentOnly) }
+    }
+
+    /// MANAGE_HIERARCHY to Network Resources: the list opened.
+    func openNetworkResources() {
+        search = ""
+        expanded.insert("/" + OverlayTree.networkResourcesID)
+        refresh()
     }
 
     /// A File Overlays row's pan button: FileOverlayContentHandler.goTo.
@@ -307,7 +372,8 @@ final class OverlayManagerModel: ObservableObject {
         var out: [OverlayTree.Node] = []
         func walk(_ nodes: [OverlayTree.Node]) {
             for n in nodes {
-                if n.item != nil || n.file != nil, checked.contains(n.id), seen.insert(n.uid).inserted { out.append(n) }
+                if n.item != nil || n.file != nil || n.remote != nil, checked.contains(n.id),
+                   seen.insert(n.uid).inserted { out.append(n) }
                 walk(n.children ?? [])
             }
         }
@@ -372,7 +438,8 @@ struct OverlayIconView: View {
     /// The drawables 5.5 uses here, and the symbols that stand for them.
     static let drawableSymbols = [
         "shape": "square.on.circle", "ruler": "ruler", "ic_route": "point.topleft.down.to.point.bottomright.curvepath",
-        "pairing_line_white": "line.diagonal.arrow",
+        "pairing_line_white": "line.diagonal.arrow", "ic_menu_import_file": "square.and.arrow.down.on.square",
+        "importmgr_status": "circle.fill",
     ]
 
     var body: some View {
@@ -467,6 +534,25 @@ struct OverlayManagerSection: View {
                 }
             }
         }
+        .alert("Verify Download", isPresented: Binding(get: { model.verifyingDownload != nil },
+                                                       set: { if !$0 { model.verifyingDownload = nil } })) {
+            if let node = model.verifyingDownload {
+                Button(model.downloadVerb(node)) { model.download(node) }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text(model.verifyingDownload.map(model.downloadMessage) ?? "")
+        }
+        .alert("Verify Delete", isPresented: Binding(get: { model.verifyingDelete != nil },
+                                                     set: { if !$0 { model.verifyingDelete = nil } })) {
+            if let node = model.verifyingDelete {
+                Button("Local content only") { model.deleteResource(node, contentOnly: true) }
+                Button("Content and configuration", role: .destructive) { model.deleteResource(node, contentOnly: false) }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text(model.verifyingDelete.map(model.deleteMessage) ?? "")
+        }
         .alert("Can't send the line", isPresented: Binding(get: { model.sendFailure != nil },
                                                            set: { if !$0 { model.sendFailure = nil } })) {
             Button("OK") { model.sendFailure = nil }
@@ -554,6 +640,14 @@ struct OverlayRow: View {
                     .buttonStyle(.borderless)
                     .help("Go to the file")
             }
+            if node.remote != nil, !model.multiSelect {
+                ResourceButtons(node: node, model: model)
+            }
+            if node.uid == OverlayTree.networkResourcesID, node.remote == nil, !model.multiSelect {
+                Button { model.showImportManager?() } label: { Image(systemName: "plus") }
+                    .buttonStyle(.borderless)
+                    .help("Add a Network Resource")
+            }
         }
         .padding(.leading, CGFloat(depth) * 12)
         .contentShape(Rectangle())
@@ -570,6 +664,8 @@ struct OverlayRow: View {
                 Image(systemName: Self.checkSymbol(model.checkState(node)))
             }
             .buttonStyle(.borderless)
+        } else if !model.hasVisibility(node) {
+            Spacer().frame(width: 16)
         } else {
             Button { model.toggleVisible(node) } label: {
                 Image(systemName: Self.eyeSymbol(model.visibility(node)))
@@ -588,6 +684,27 @@ struct OverlayRow: View {
         case .partial: "minus.square"
         case .hidden: "square"
         }
+    }
+}
+
+/// RemoteResourceListItem's extra view: Download/Stream, Edit, Share, Delete.
+struct ResourceButtons: View {
+    let node: OverlayTree.Node
+    @ObservedObject var model: OverlayManagerModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { model.verifyingDownload = node } label: { Image(systemName: "arrow.down.circle") }
+                .help(model.downloadVerb(node))
+            Button { model.edit(node) } label: { Image(systemName: "pencil") }
+                .help("Edit")
+            Button { } label: { Image(systemName: "square.and.arrow.up") }
+                .disabled(true)
+                .help("Share sends a mission package, which comes with mission package export (G4.5c)")
+            Button { model.verifyingDelete = node } label: { Image(systemName: "trash") }
+                .help("Delete")
+        }
+        .buttonStyle(.borderless)
     }
 }
 

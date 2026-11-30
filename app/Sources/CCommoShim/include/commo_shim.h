@@ -184,15 +184,20 @@ int mactak_commo_enroll_start(mactak_commo *commo, int enrollment, char *err, si
 /// GET an https URL through the curl and OpenSSL 3 commo carries, the one
 /// TLS stack (dev/g3/NOTES.md §G3.2). The server must chain to ca_pem (PEM
 /// certificates, required: no system roots, no "accept anything");
-/// verify_host also checks its name. Basic auth when user isn't NULL. https
-/// only, no redirects, at most max_bytes of body, the whole request within
-/// timeout_s. Needs mactak_commo_init_libraries first. On 0, *status is the
-/// HTTP status and *body (free it with mactak_commo_free) holds *body_len
-/// bytes; otherwise err says why, in curl's words.
+/// verify_host also checks its name. Basic auth when user isn't NULL; the
+/// client certificate in client_p12 (a PKCS#12 of client_len bytes, under
+/// client_password) when it isn't NULL. https only, no redirects, at most
+/// max_bytes of body, the whole request within timeout_s. Needs
+/// mactak_commo_init_libraries first. On 0, *status is the HTTP status,
+/// *body (free it with mactak_commo_free) holds *body_len bytes, and
+/// content_type (when not NULL) the reply's Content-Type, or "" for none;
+/// otherwise err says why, in curl's words.
 int mactak_commo_https_get(const char *url, const char *user, const char *password,
                            const uint8_t *ca_pem, size_t ca_len, int verify_host,
+                           const uint8_t *client_p12, size_t client_len, const char *client_password,
                            size_t max_bytes, long timeout_s,
                            long *status, uint8_t **body, size_t *body_len,
+                           char *content_type, size_t content_type_len,
                            char *err, size_t errlen);
 
 /// A truststore as commo takes one, from certificates: der holds der_len

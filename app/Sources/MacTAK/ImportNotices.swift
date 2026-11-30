@@ -16,8 +16,10 @@ import UserNotifications
 final class ImportNotices: NSObject, ImportNotifier, UNUserNotificationCenterDelegate {
     /// Goes to a file's overlay (FileOverlays.goTo).
     var zoomTo: ((String) -> Void)?
+    /// Opens the Overlay Manager at Network Resources (G4.1d).
+    var openNetworkResources: (() -> Void)?
     private var asked = false
-    private nonisolated static let zoomKey = "zoomTo"
+    private nonisolated static let zoomKey = "zoomTo", openKey = "openNetworkResources"
 
     private var center: UNUserNotificationCenter? {
         Bundle.main.bundleURL.pathExtension == "app" ? .current() : nil
@@ -28,7 +30,15 @@ final class ImportNotices: NSObject, ImportNotifier, UNUserNotificationCenterDel
         center?.delegate = self
     }
 
+    func postOpeningNetworkResources(id: String, title: String, message: String?, tone: NoticeTone) {
+        post(id: id, title: title, message: message, userInfo: [Self.openKey: true])
+    }
+
     func post(id: String, title: String, message: String?, tone: NoticeTone, zoomTo: String?) {
+        post(id: id, title: title, message: message, userInfo: zoomTo.map { [Self.zoomKey: $0] } ?? [:])
+    }
+
+    private func post(id: String, title: String, message: String?, userInfo: [String: Any]) {
         guard let center else {
             NSLog("macTAK notice: \(title)\(message.map { ": " + $0 } ?? "")")
             return
@@ -42,7 +52,7 @@ final class ImportNotices: NSObject, ImportNotifier, UNUserNotificationCenterDel
         let content = UNMutableNotificationContent()
         content.title = title
         if let message { content.body = message }
-        if let zoomTo { content.userInfo = [Self.zoomKey: zoomTo] }
+        content.userInfo = userInfo
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
@@ -55,9 +65,11 @@ final class ImportNotices: NSObject, ImportNotifier, UNUserNotificationCenterDel
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let path = response.notification.request.content.userInfo[Self.zoomKey] as? String
+        let info = response.notification.request.content.userInfo
+        let path = info[Self.zoomKey] as? String, open = info[Self.openKey] as? Bool ?? false
         Task { @MainActor [weak self] in
             if let path { self?.zoomTo?(path) }
+            if open { self?.openNetworkResources?() }
         }
         completionHandler()
     }

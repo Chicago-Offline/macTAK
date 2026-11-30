@@ -175,7 +175,8 @@ final class ImportResolverTests: XCTestCase {
     func testAKmlImportsThroughTheWholeChainToTheStore() async throws {
         let manager = ImporterManager()
         let overlaysModel = FileOverlays(atakDir: atak, importers: manager)
-        let engine = StoreEngine()
+        let engine = FakeOverlayEngine()
+        engine.stored = []
         var scanned = false
         overlaysModel.onScanned = { scanned = true }
         XCTAssertTrue(overlaysModel.scanWhenReady(engine))
@@ -191,18 +192,20 @@ final class ImportResolverTests: XCTestCase {
         XCTAssertEqual(result.type, "KML")
         XCTAssertFalse(exists(src), "moved by default (no FlagCopyFile)")
         XCTAssertTrue(exists(dest))
-        try await waitUntil { !engine.added.isEmpty }
-        XCTAssertEqual(engine.added.map(\.path), [dest.path])
-        XCTAssertEqual(engine.added.first?.hint, "ogr")
+        try await waitUntil { !engine.imported.isEmpty }
+        XCTAssertEqual(engine.imported.map(\.path), [dest.path])
+        XCTAssertEqual(engine.imported.first?.hint, "ogr")
+        XCTAssertEqual(engine.imported.first?.hide, false)
 
-        // again, as a copy: the store has it, so it is dropped and parsed again
+        // again, as a copy, hidden: the engine drops the stored one and parses it again
         engine.stored = [(dest.path, "kml")]
         let again = try file("Downloads/route.kml", kml)
-        let copied = await ImportFileTask(resolvers: task.resolvers, flags: [.copyFile]).run(again.path)
+        let copied = await ImportFileTask(resolvers: task.resolvers, flags: [.copyFile, .hideFile]).run(again.path)
         XCTAssertTrue(copied.isSuccess)
         XCTAssertTrue(exists(again), "copied")
-        try await waitUntil { engine.added.count == 2 }
-        XCTAssertEqual(engine.removed, [dest.path])
+        try await waitUntil { engine.imported.count == 2 }
+        XCTAssertEqual(engine.imported.last?.hide, true, "HIDE_FILE reaches the engine")
+        XCTAssertTrue(engine.removed.isEmpty, "the engine drops the stored copy itself (importData)")
     }
 
     @MainActor
@@ -352,15 +355,4 @@ private final class Log: MatchListener, FileSortedListener, ImportListener, @unc
 private actor Offered {
     var names: [String] = []
     func set(_ n: [String]) { names = n }
-}
-
-@MainActor
-private final class StoreEngine: OverlayEngine {
-    var stored: [(path: String, type: String)] = []
-    var added: [(path: String, hint: String)] = []
-    var removed: [String] = []
-
-    func addOverlay(path: String, hint: String) { added.append((path, hint)) }
-    func removeOverlay(path: String) { removed.append(path) }
-    func overlays() -> [(path: String, type: String)]? { stored }
 }

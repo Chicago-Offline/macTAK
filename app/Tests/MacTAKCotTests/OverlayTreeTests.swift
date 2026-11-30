@@ -273,4 +273,56 @@ final class OverlayTreeTests: XCTestCase {
         XCTAssertEqual(OverlayTree.search("lead", in: top).map(\.uid), ["friendlyteamleads", "tl"],
                        "the Team Lead list matches; the Cyan Team's row is found once")
     }
+
+    // MARK: - File Overlays (G4.1c)
+
+    private func fileRow(_ path: String, _ folder: String, child: Int = 1, descendant: Int = 1) -> FileOverlayRow {
+        FileOverlayRow(path: path, folder: folder, visible: true, childCount: child, descendantCount: descendant,
+                       bounds: nil)
+    }
+
+    private var files: [FileOverlayList] {
+        [FileOverlayList(type: "kml", title: "KML", icon: "asset://icons/kml.png", rows: [
+            fileRow("/o/b.kml", "bravo", child: 1, descendant: 12), fileRow("/o/a.kml", "Alpha"),
+         ]),
+         FileOverlayList(type: "GPX", title: "GPX", icon: "asset://icons/gpx.png", rows: [])]
+    }
+
+    func testFileOverlaysSitAfterShapesWithASourceListPerType() throws {
+        let top = OverlayTree.build([item("h", "a-h-G")], files: files)
+        XCTAssertEqual(top.map(\.title), ["Markers", "File Overlays"], "order 9; an empty Shapes hides")
+        let parent = try XCTUnwrap(top.last)
+        XCTAssertEqual(parent.icon, OverlayTree.drawable("ic_menu_overlays"))
+        XCTAssertEqual(parent.children?.map(\.title), ["KML"], "an empty source list hides")
+        let kml = try XCTUnwrap(parent.children?.first)
+        XCTAssertEqual(kml.fileSource, "kml")
+        XCTAssertEqual(kml.children?.map(\.title), ["Alpha", "bravo"], "rows by title, case ignored")
+        XCTAssertEqual(kml.children?.first?.icon, "asset://icons/kml.png", "a row has its source's icon")
+        XCTAssertEqual(kml.countText, "2 Items (13 including sub-items)", "a source counts its features")
+        XCTAssertEqual(kml.children?.last?.countText, "1 Item (12 including sub-items)")
+        XCTAssertNil(kml.children?.last?.item)
+        XCTAssertEqual(kml.children?.last?.file?.path, "/o/b.kml")
+    }
+
+    func testNoFilesNoFileOverlays() {
+        XCTAssertFalse(OverlayTree.build([], files: [FileOverlayList(type: "kml", title: "KML", icon: nil, rows: [])])
+            .contains { $0.uid == OverlayTree.fileOverlaysID })
+    }
+
+    func testSelfAuthoredDropsEveryFileRow() {
+        let top = OverlayTree.build([item("h", "a-h-G", author: "me")], files: files, filters: .init(author: "me"))
+        XCTAssertFalse(top.contains { $0.uid == OverlayTree.fileOverlaysID },
+                       "MapItemFilter rejects feature sets, so the lists empty and hide")
+    }
+
+    func testASearchFindsNoFileRowsButFindsTheListByTitle() {
+        let top = OverlayTree.build([], files: files)
+        XCTAssertEqual(OverlayTree.search("alpha", in: top).map(\.uid), [], "5.5's find looks at features")
+        XCTAssertEqual(OverlayTree.search("file", in: top).map(\.uid), [OverlayTree.fileOverlaysID])
+    }
+
+    func testARowsTitleKeepsTheSlashAfterTheLastOne() {
+        XCTAssertEqual(fileRow("/o/a.kml", "a.kml").title, "a.kml")
+        XCTAssertEqual(fileRow("/o/a.kml", "x/y").title, "/y", "FeatureSetHierarchyListItem.getTitle keeps the '/'")
+    }
 }

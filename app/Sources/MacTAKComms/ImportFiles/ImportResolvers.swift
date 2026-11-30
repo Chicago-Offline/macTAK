@@ -7,10 +7,12 @@
 //   goes to the importer for its content and MIME type) and the callback
 //   registry's callbacks; cleanupResolvers takes them off.
 //
-// 5.5's other two listeners there, ImportFileSortedListener (go to the
-// file's content handler) and NotifyingImportListener ("Finished import"),
-// come with the Import Manager (G4.1c), as do IMPORT_COMPLETE and the
-// Overlay Manager refresh ImportReceiver sends.
+// 5.5's other two listeners there come with the Import Manager (G4.1c):
+// ImportFileSortedListener (go to the file's content handler, before the
+// receiver; FileOverlays.sortedListener) and NotifyingImportListener
+// ("Finished Import: <name>" with SHOW_NOTIFICATIONS, its tap zooming to
+// the file). The app sets both before it imports anything. The Overlay
+// Manager refreshes when the engine has parsed (FileOverlays.poll).
 
 import Foundation
 
@@ -42,6 +44,10 @@ public final class ImportResolvers: @unchecked Sendable {
     /// time (GeoPackageImportResolver, G4.2b); GetKernelSorters puts them
     /// after the TXT resolvers.
     private var dynamic: [ImportResolver] = []
+    /// ImportFileSortedListener: told of a sorted file first.
+    public var fileSortedListener: (any FileSortedListener)?
+    /// NotifyingImportListener.
+    public var importListener: (any ImportListener)?
 
     public init(atakDir: URL, importers: ImporterManager,
                 registry: ImportResolverCallbackRegistry = ImportResolverCallbackRegistry()) {
@@ -80,14 +86,18 @@ public final class ImportResolvers: @unchecked Sendable {
 
     /// initImportResolver.
     public func initImportResolver(_ resolver: ImportResolver) {
+        if let fileSortedListener { resolver.addFileSortedListener(fileSortedListener) }
         resolver.addFileSortedListener(receiver)
+        if let importListener { resolver.addFileImportedListener(importListener) }
         registry.registerResolver(resolver)
     }
 
     /// cleanupResolvers.
     public func cleanup(_ resolvers: [ImportResolver]) {
         for r in resolvers {
+            if let fileSortedListener { r.removeFileSortedListener(fileSortedListener) }
             r.removeFileSortedListener(receiver)
+            if let importListener { r.removeFileImportedListener(importListener) }
             registry.unregisterResolver(r)
         }
     }

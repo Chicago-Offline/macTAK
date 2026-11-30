@@ -8,9 +8,9 @@
 // provider parses them (getProviderHint). The parsing and the features stay
 // in the engine (EngineBridge.addOverlay); nothing here reads a feature.
 //
-// What is ported so far is what the overlays/ scan and the importers need
-// (FileOverlays). The rest of 5.5's source (its notifications, Overlay
-// Manager group and content resolver) comes with G4.1c.
+// What the overlays/ scan, the importers and the Overlay Manager's File
+// Overlays need is here; the rest of 5.5's source (importData's notices,
+// its overlay's list and its content handlers) is FileOverlays' (G4.1c).
 
 import Foundation
 

@@ -37,6 +37,17 @@
 //   - the Range & Bearing group (MapGroupHierarchyListItem): an item
 //     whose lowered title matches "*term*" ('*' in the term a wildcard).
 //   One row per uid, sorted as the lists are.
+// - File Overlays (G4.1c; MapOverlayManager.addFilesOverlay, order 9): a
+//   list per content source (FeatureDataStoreMapOverlay, by its group
+//   name, hidden when empty), and under it a row per root folder of each
+//   file (FileOverlayList). With the field of view on, a row is kept only
+//   when a feature of it lies in the view's box (isEmpty over
+//   buildQueryParams2). Self-Authored, a map-item filter, drops every row
+//   (MapItemFilter rejects FeatureSetHierarchyListItem), so the lists
+//   empty and hide. A source list's count is its rows and its features
+//   (getDescendantCount is the features); a row's is its own counts. A
+//   search finds no file rows: 5.5's finds features, whose rows come with
+//   G4.2c.
 
 import Foundation
 
@@ -45,6 +56,8 @@ public enum OverlayTree {
     public static let markersID = "markerroot", shapesID = "shapesoverlays", rangeAndBearingID = "Range & Bearing"
     /// The Route Manager's overlay.
     public static let routesID = "routes"
+    /// MapOverlayParent's id for the file overlays.
+    public static let fileOverlaysID = "fileoverlays"
 
     public enum Sort: Sendable, Equatable {
         case alphabetical
@@ -89,6 +102,13 @@ public enum OverlayTree {
         public var order: Int
         /// Which of 5.5's list classes it is, for search.
         var kind: Kind = .item
+        /// A File Overlays row's file and folder; nil for anything else.
+        public var file: FileOverlayRow?
+        /// A File Overlays source list's type; nil for anything else.
+        public var fileSource: String?
+        /// The counts 5.5 gives a list it doesn't build rows for (a file
+        /// row's, a source list's features); nil to count the rows.
+        var counts: (child: Int, descendant: Int)?
 
         enum Kind: Sendable, Equatable {
             case item
@@ -98,15 +118,26 @@ public enum OverlayTree {
             case parent
             /// MapGroupHierarchyListItem.
             case group
+            /// FeatureDataStoreHierarchyListItem and its rows: their finds
+            /// search features (G4.2c).
+            case features
+        }
+
+        public static func == (a: Node, b: Node) -> Bool {
+            a.id == b.id && a.uid == b.uid && a.title == b.title && a.icon == b.icon && a.iconColor == b.iconColor
+                && a.item == b.item && a.children == b.children && a.order == b.order && a.kind == b.kind
+                && a.file == b.file && a.fileSource == b.fileSource
+                && a.counts?.child == b.counts?.child && a.counts?.descendant == b.counts?.descendant
         }
 
         public var isList: Bool { children != nil }
 
         /// getChildCount.
-        public var childCount: Int { children?.count ?? 0 }
+        public var childCount: Int { counts?.child ?? children?.count ?? 0 }
 
         /// getDescendantCount: its rows, and its lists' descendants.
         public var descendantCount: Int {
+            if let counts { return counts.descendant }
             guard let children else { return 0 }
             return children.count + children.reduce(0) { $0 + $1.descendantCount }
         }
@@ -114,7 +145,7 @@ public enum OverlayTree {
         /// The row's count, as HierarchyListAdapter writes it; nil for an
         /// item.
         public var countText: String? {
-            guard isList else { return nil }
+            guard isList || counts != nil else { return nil }
             var text = childCount == 1 ? "1 Item" : "\(childCount) Items"
             if childCount > 0, descendantCount > childCount { text += " (\(descendantCount) including sub-items)" }
             return text
@@ -124,7 +155,7 @@ public enum OverlayTree {
         var center: CotPoint? { item?.center }
 
         /// EmptyListFilter: an empty list that hides when empty.
-        var isHiddenEmpty: Bool { isList && childCount == 0 && uid != OverlayTree.markersID }
+        var isHiddenEmpty: Bool { isList && (children?.isEmpty ?? true) && uid != OverlayTree.markersID }
     }
 
     /// An Android drawable as 5.5 names one for an icon
@@ -139,8 +170,8 @@ public enum OverlayTree {
     // MARK: - building
 
     /// The top-level lists over `items`, empty ones hidden.
-    public static func build(_ items: [OverlayItem], filters: Filters = Filters(), sort: Sort = .alphabetical,
-                             overlays: [OverlayConfig] = OverlayConfig.atak) -> [Node] {
+    public static func build(_ items: [OverlayItem], files: [FileOverlayList] = [], filters: Filters = Filters(),
+                             sort: Sort = .alphabetical, overlays: [OverlayConfig] = OverlayConfig.atak) -> [Node] {
         var placed: [String: [OverlayItem]] = [:]
         for item in items where filters.accept(item) {
             for id in OverlayConfig.place(item, in: overlays) { placed[id, default: []].append(item) }
@@ -156,6 +187,11 @@ public enum OverlayTree {
             builder.group(id: rangeAndBearingID, title: "Range & Bearing", icon: OverlayTree.drawable("ruler"),
                           items: rangeAndBearing, path: "/" + shapesID),
         ]))
+        // Self-Authored keeps no file rows; the field of view is tested in
+        // the store (FileOverlays lists only the rows in view)
+        let fileLists = files.map { builder.files($0, rows: filters.author == nil ? $0.rows : []) }
+        top.append(builder.parent(id: fileOverlaysID, title: "File Overlays",
+                                  icon: OverlayTree.drawable("ic_menu_overlays"), order: 9, children: fileLists))
         return top.filter { !$0.isHiddenEmpty }.sorted(by: alphabetical)
     }
 
@@ -185,6 +221,24 @@ public enum OverlayTree {
                         kind: .group)
         }
 
+        /// A content source's list (FeatureDataStoreMapOverlay.ListItem)
+        /// and its files' root folders, by title.
+        func files(_ list: FileOverlayList, rows: [FileOverlayRow]) -> Node {
+            let here = "/" + fileOverlaysID + "/" + list.type
+            let children = rows.map { row in
+                var n = Node(id: here + "/" + row.uid, uid: row.uid, title: row.title, icon: list.icon, order: -1,
+                             kind: .features)
+                n.file = row
+                n.counts = (row.childCount, row.descendantCount)
+                return n
+            }.sorted(by: alphabetical)
+            var n = Node(id: here, uid: "spatial2::" + list.type, title: list.title, icon: list.icon,
+                         children: children, order: -1, kind: .features)
+            n.fileSource = list.type
+            n.counts = (children.count, rows.reduce(0) { $0 + $1.descendantCount })
+            return n
+        }
+
         func rows(_ items: [OverlayItem], path: String) -> [Node] {
             items.map { Node(id: path + "/" + $0.id, uid: $0.id, title: $0.title, item: $0, order: -1) }
                 .sorted(by: OverlayTree.order(sort))
@@ -212,7 +266,7 @@ public enum OverlayTree {
         let term = term.lowercased()
         let rows = list.children ?? []
         switch list.kind {
-        case .item:
+        case .item, .features:
             return []
         case .parent:
             // MapOverlayParent: its lists' finds, not their titles.

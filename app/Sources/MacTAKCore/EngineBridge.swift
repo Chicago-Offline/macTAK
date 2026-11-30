@@ -66,6 +66,7 @@ public final class EngineBridge {
     private let midPutLine, midGroundAt, midMarkerAt, midAltitudeSource: jmethodID
     private let midViewState, midAsset, midGoTo: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
+    private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -102,6 +103,10 @@ public final class EngineBridge {
         midAddOverlay = try jni.staticMethod(cls, "addOverlay", "(Ljava/lang/String;Ljava/lang/String;)V")
         midRemoveOverlay = try jni.staticMethod(cls, "removeOverlay", "(Ljava/lang/String;)V")
         midOverlays = try jni.staticMethod(cls, "overlays", "()[Ljava/lang/String;")
+        midImportOverlay = try jni.staticMethod(cls, "importOverlay", "(Ljava/lang/String;Ljava/lang/String;Z)V")
+        midSetOverlayVisible = try jni.staticMethod(cls, "setOverlayVisible", "(Ljava/lang/String;Ljava/lang/String;Z)V")
+        midOverlayResults = try jni.staticMethod(cls, "overlayResults", "()[Ljava/lang/String;")
+        midOverlayRoots = try jni.staticMethod(cls, "overlayRoots", "(DDDD)[Ljava/lang/String;")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -343,6 +348,58 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 1)
             a[0].l = jp
             try jni.callStaticVoid(cls, midRemoveOverlay, a)
+        }
+    }
+
+    /// Import a file into the file overlays' store (G4.1c): 5.5's
+    /// SpatialDbContentSource.importData. A file the store has is dropped
+    /// first and keeps its visibility; `hide` hides the new features too.
+    /// `overlayResults()` says how it went.
+    public func importOverlay(path: String, hint: String, hide: Bool) {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jh = try jni.newString(hint)
+            defer { jni.deleteLocalRef(jh) }
+            var a = [jvalue](repeating: jvalue(), count: 3)
+            a[0].l = jp; a[1].l = jh; a[2].z = jboolean(hide ? JNI_TRUE : JNI_FALSE)
+            try jni.callStaticVoid(cls, midImportOverlay, a)
+        }
+    }
+
+    /// Show or hide a file's root folder, or the whole file with no
+    /// folder (G4.1c: the File Overlays eye).
+    public func setOverlayVisible(path: String, root: String?, visible: Bool) {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jr = try root.map { try jni.newString($0) }
+            defer { if let jr { jni.deleteLocalRef(jr) } }
+            var a = [jvalue](repeating: jvalue(), count: 3)
+            a[0].l = jp; a[1].l = jr; a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
+            try jni.callStaticVoid(cls, midSetOverlayVisible, a)
+        }
+    }
+
+    /// What the overlay worker has done since the last call (G4.1c):
+    /// "add" (a scan's parse), "import", "remove" or "visible", the file,
+    /// and whether it worked.
+    public func overlayResults() -> [(kind: String, path: String, ok: Bool)] {
+        call {
+            let flat = try jni.callStaticStrings(cls, midOverlayResults) ?? []
+            return stride(from: 0, to: flat.count - flat.count % 3, by: 3).map { (flat[$0], flat[$0 + 1], flat[$0 + 2] == "1") }
+        }
+    }
+
+    /// The File Overlays rows (G4.1c), eight fields each (OverlayStore.roots);
+    /// `box` is the field of view (west, south, east, north), or nil. Nil
+    /// until the store opens.
+    public func overlayRoots(box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
+        call {
+            var a = [jvalue](repeating: jvalue(), count: 4)
+            a[0].d = box?.west ?? .nan; a[1].d = box?.south ?? .nan
+            a[2].d = box?.east ?? .nan; a[3].d = box?.north ?? .nan
+            return try jni.callStaticStrings(cls, midOverlayRoots, a)
         }
     }
 

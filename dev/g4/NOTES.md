@@ -129,8 +129,10 @@ the app.
 
 - It offers four sources: Local SD, Gallery, KML Network Link and HTTP
   URL.
-- It asks for a strategy (copy, move or use in place), with "remember
-  this choice".
+- It asks for a strategy (copy, move or use in place) every time. It
+  builds a "remember this choice" box but never shows it
+  (`//d.setCustomView(cb)`), so nothing remembers the choice (found in
+  G4.1c).
 - It posts a notification for each stage: "Attempting to copy",
   "finished import" with tap-to-zoom, and the failure and unknown-file
   dialogs.
@@ -218,7 +220,8 @@ Each PR appends its as-built section here, as in G3.
   - Local SD: 5.5's file browser (`ImportManagerFileBrowser`), on
     macOS's open panel. Gallery is G4.7b's, since it needs the JPEG
     resolver.
-  - The strategy prompt with "remember this choice".
+  - The strategy prompt, asked every time: 5.5 never shows its "remember
+    this choice" box.
   - 5.5's notices: started, finished with zoom to file, failed, unknown
     file.
   - The Overlay Manager's File Overlays: show and hide, go to, delete.
@@ -591,3 +594,101 @@ with the `ogr` hint, first moved and then copied over a stored copy, which
 is dropped and parsed again. On the dev Mac, a KML left in a throwaway
 suite's `atakdata` was sorted at start-up and parsed into the real store
 (2026-11-30).
+
+## G4.1c as built (`g4/import-manager`)
+
+The Import Manager and the Overlay Manager's File Overlays, read from
+5.5's `ImportManagerView`, `ImportFileTask`, `SpatialDbContentSource`,
+`FeatureDataStoreMapOverlay`, `FeatureDataStoreHierarchyListItem`,
+`FeatureSetHierarchyListItem`, the content handlers and the two import
+listeners.
+
+**The engine** (`OverlayStore`, `WindowApp`, `EngineBridge`):
+
+- `importOverlay` is `SpatialDbContentSource.importData` under the modify
+  lock. A file the store has keeps its visibility: hidden before, hidden
+  after. `HIDE_FILE` hides the new features.
+- `setOverlayVisible` shows or hides one root folder of a file, or the
+  whole file, by its feature sets.
+- `overlayRoots` gives the File Overlays rows, one per root folder of each
+  file. As `rescanRoots` and `FeatureDataStorePathUtils.processPath` build
+  them, a root is the first folder of the feature sets' names. Each row
+  has:
+  - whether it shows: a one-set folder's flag, else any feature shown;
+  - `FeatureSetHierarchyListItem`'s child and descendant counts;
+  - the file's bounds, which GoTo fits;
+  - whether a feature meets the field of view's box
+    (`buildQueryParams2`).
+- `overlayResults` hands the app what the worker has done: parses
+  (launch-scan adds and imports), removes and visibility changes.
+
+**The app:**
+
+- **The Import Manager** (`ImportManager.swift`), at File › Import….
+  - "Select Import Type" offers Local SD. Gallery comes with G4.7b, KML
+    Link and HTTP URL with G4.1d. 5.5's "Choose App…" is Android's
+    other file pickers; on a Mac that is the same open panel, so it isn't
+    offered.
+  - Local SD is the open panel: "Select Files to Import", files and
+    folders, several at once. It shows 5.5's static extension list; the
+    video and imagery suffixes 5.5 adds come with G4.7. It starts in
+    `defaultDirectory`, else `lastDirectory`, which each import keeps.
+  - Then "Suggested Import Strategy": Copy, Move or Use In Place.
+  - Each file runs as an `ImportFileTask` with 5.5's flags. Its prompts
+    are 5.5's ("Select Desired Import Method for %s", "Overwrite Existing
+    Import?" / "Overwrite: %s?"). Failures collect in one "Import
+    Cancelled" alert, a line each.
+- **Notices** (`ImportNotices.swift`): `NotificationUtil` as macOS
+  notifications.
+  - `importData` posts "Starting Import: %s"; the same notice becomes
+    "Finished Import: %s" or "Failed Import: %s". A click on "Finished"
+    goes to the file (`ZOOM_TO_FILE_ACTION`).
+  - Every failed parse, the launch scan's too, posts "Error processing
+    file: %s".
+  - `NotifyingImportListener` posts "Finished Import: <original name>"
+    with `SHOW_NOTIFICATIONS`, so an Import Manager import shows two
+    "Finished" notices, as on 5.5.
+  - macOS notifications have no colours, and need the app bundle: under
+    `swift run` a notice goes to the log.
+- **Zoom:** `ZOOM_TO_FILE` fits the file's bounds after a successful
+  parse. `ImportFileSortedListener` goes to a sorted file the store
+  already has, whatever the flags, as 5.5 does; a new file has no bounds
+  yet.
+- **File Overlays** (`OverlayTree`, `OverlayManager`, `FileOverlays`):
+  - "File Overlays" is order 9, under Shapes. It holds a list per content
+    source, titled with the group name, with a row per root folder.
+  - Empty lists hide.
+  - A source list counts its rows and all its features; a row has its own
+    counts. A row's title keeps the `/` after a folder's last one
+    (`getTitle`).
+  - A row's eye shows or hides its folder. A source list is shown when any
+    row is, never partly, and its eye sets every file of its type, those
+    out of view too.
+  - A row's scope button goes to the file, when it has bounds.
+  - Multi-Select Delete is `ImportReceiver.remove`: the importer drops
+    the file from the store, then the file is deleted from the disk.
+  - Show All off keeps a row when one of its features meets the view's
+    box. Self-Authored drops every row: `MapItemFilter` rejects feature
+    sets.
+  - 5.5 opens a row onto its folders and features, and its search finds
+    features. Those rows come with feature details (G4.2c); until then a
+    click on a row does nothing and a search finds no file rows.
+
+**Gate:**
+
+- `overlay-store.sh` gains the eye. A KML is added and hidden, and its
+  pixels go. After a relaunch it is still hidden; shown, its pixels come
+  back.
+- The hidden check must fail when another file is hidden.
+- The harness's content gate counts only shown files, since a store
+  holding one hidden file draws nothing.
+- Swift tests:
+  - `FileOverlaysImportTests` (10): the notices, zoom, the listeners and
+    their order, the lists, visibility, delete;
+  - `OverlayTreeTests` (5 new): File Overlays' place, counts, filters,
+    search and titles;
+  - `OverlayManagerTests` (1 new): the eye and delete reaching the store.
+- On the dev Mac, a KML left in a throwaway suite's `atakdata` was
+  imported at start-up, and the sidebar listed it under File Overlays
+  (2026-11-30). The suite's files were removed afterwards.
+- The owner's hand check covers the dialogs and notices.

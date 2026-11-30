@@ -10,9 +10,16 @@
 #   2. relaunched: the store still draws it; it is removed: its pixels go;
 #   3. relaunched again: it stays gone.
 #
+# Then the File Overlays eye (G4.1c), on a second ATAK directory:
+#
+#   4. the line is added and hidden: its pixels go;
+#   5. relaunched: the store keeps it hidden; it is shown: its pixels come
+#      back.
+#
 # The checks must fail when there is nothing to see: launch 1's check on an
-# empty store (nothing added), and launch 2's removed check when the file
-# removed isn't the one in the store.
+# empty store (nothing added), launch 2's removed check when the file
+# removed isn't the one in the store, and launch 4's hidden check when the
+# file hidden isn't the one in the store.
 #
 # usage: overlay-store.sh [OUT.png]
 # needs: what dev/g2/render/run.sh needs (make build-angle, make gdal-java)
@@ -72,6 +79,18 @@ if ! grep -qF 'render-smoke: overlay store holds nothing' "$LOG"; then
   status=1
 fi
 
+# the File Overlays eye: hidden, kept hidden across a relaunch, shown again
+EYE="$(atak_dir eye)"
+EYEFILE="$EYE/overlays/overlay-line.kml"
+run "4. added, then hidden" 0 --atak-dir "$EYE" --add-overlay "$EYEFILE" "${shown[@]}" \
+  --hide-overlay "$EYEFILE" --expect-hidden-overlay-run "$gone"
+run "5. still hidden after a relaunch, then shown" 0 --atak-dir "$EYE" --settle 1500 --expect-run "$gone" \
+  --show-overlay "$EYEFILE" --expect-hidden-overlay-run "${shown[1]}"
+if ! grep -qF 'rows overlay-line.kml: overlay-line hidden' "$LOG"; then
+  echo "[overlay-store] FAIL: the store didn't list the hidden file as hidden after a relaunch" >&2
+  status=1
+fi
+
 # nothing added: the shown check must fail
 run "an empty store must fail the shown check" 1 --atak-dir "$(atak_dir empty)" --settle 1500 "${shown[@]}"
 if ! grep -qF '#ff0000 +/-64, want 80-100%: FAIL' "$LOG"; then
@@ -89,7 +108,17 @@ if ! grep -qF '#ff0000 +/-64, want 0-5%: FAIL' "$LOG"; then
   status=1
 fi
 
+# the wrong file hidden: the line stays, so the hidden check must fail
+SEEN="$(atak_dir seen)"
+run "hiding another file must fail the hidden check" 1 --atak-dir "$SEEN" \
+  --add-overlay "$SEEN/overlays/overlay-line.kml" "${shown[@]}" \
+  --hide-overlay "$SEEN/overlays/not-there.kml" --expect-hidden-overlay-run "$gone"
+if ! grep -qF "an overlay's pixels don't match its visibility" "$LOG"; then
+  echo "[overlay-store] FAIL: with the line still shown, the hidden check didn't say FAIL" >&2
+  status=1
+fi
+
 if [[ "$status" -eq 0 ]]; then
-  echo "[overlay-store] PASS: an overlay added at run time draws, survives a relaunch, and goes when removed; the checks fail with nothing to see"
+  echo "[overlay-store] PASS: an overlay added at run time draws, survives a relaunch, and goes when removed; hidden, it stays hidden across a relaunch and shows again; the checks fail with nothing to see"
 fi
 exit "$status"

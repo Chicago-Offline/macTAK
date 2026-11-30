@@ -6,7 +6,9 @@
 // from a right-click menu and an inspector beside the map) and routes
 // (G3.10: drawn with the route tool, edited from their menus and the
 // inspector) and the Overlay Manager (G3.11: the map's items by kind, shown
-// or hidden; the range and bearing lines are listed there).
+// or hidden; the range and bearing lines are listed there). File › Import…
+// is 5.5's Import Manager (G4.1c): imported files go into the file
+// overlays, which the Overlay Manager lists under File Overlays.
 //
 // `--settings-suite NAME` keeps this copy's settings (self details,
 // servers, mesh) in the defaults suite NAME instead of the app's own, its
@@ -51,9 +53,16 @@ struct MacTAKApp: App {
                 .environmentObject(delegate.routeEditor)
                 .environmentObject(delegate.routeActions)
                 .environmentObject(delegate.overlayManager)
+                .modifier(ImportCancelledAlert(manager: delegate.importManager))
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 1200, height: 800)
+        .commands {
+            // 5.5's Import tool (G4.1c)
+            CommandGroup(after: .newItem) {
+                Button("Import…") { delegate.importManager.showDialog() }
+            }
+        }
 
         // GeoChat (G3.5c), apart from the map.
         Window("Chat", id: "chat") {
@@ -123,6 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 5.5's import resolvers, under the ATAK directory (G4.1b); nil
     /// without one.
     private(set) var importResolvers: ImportResolvers?
+    /// The import notices (G4.1c).
+    let notices = ImportNotices()
+    /// The Import Manager (G4.1c).
+    let importManager: ImportManager
     /// The exit run's script, when `--exit-script` names one.
     private let exitScript: ExitScript?
 
@@ -158,6 +171,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let atakdata else { return }
                 Task.detached(priority: .utility) { _ = ImportFilesTask(resolvers: resolvers).run(atakdata) }
             }
+            // 5.5's ImportFileSortedListener and NotifyingImportListener (G4.1c)
+            resolvers.fileSortedListener = overlays.sortedListener
+            resolvers.importListener = NotifyingImportListener(notifier: notices)
+            overlays.notifier = notices
+            overlays.fit = { [host] points in host.goTo(points, altitude: nil, marker: false, point: false) }
+            notices.zoomTo = { [weak overlays] path in overlays?.goTo(path: path) }
             host.fileOverlays = overlays
             importResolvers = resolvers
         } catch {
@@ -173,6 +192,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         connections = ServerConnections(settings: settings, identities: .login, me: me, mesh: mesh,
                                         chatStore: chatStore, mapItemStore: mapItemStore)
+        connections.overlays.files = host.fileOverlays
+        importManager = ImportManager(resolvers: importResolvers, settings: settings)
         watcher = InterfaceWatcher { mesh.refresh() }
         markers = MapMarkerSync(host: host, items: connections.items, me: me,
                                 routeEditor: connections.routeEditor, units: units)

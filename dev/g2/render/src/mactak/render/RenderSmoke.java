@@ -96,6 +96,11 @@ public final class RenderSmoke {
       + "  --remove-overlay FILE  once the checks above are made, drop FILE from the store,\n"
       + "                render, and check --expect-removed-run (repeatable)\n"
       + "  --expect-removed-run SPEC  as --expect-run, checked once the --remove-overlay files are gone\n"
+      + "  --hide-overlay FILE  after the --remove-overlay check, hide FILE's features in the store\n"
+      + "                (G4.1c, the File Overlays eye), render, and check --expect-hidden-overlay-run;\n"
+      + "                the store keeps it hidden for the next launch (repeatable)\n"
+      + "  --show-overlay FILE  as --hide-overlay, but shows FILE's features (repeatable)\n"
+      + "  --expect-hidden-overlay-run SPEC  as --expect-run, checked after --hide-overlay/--show-overlay\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -170,6 +175,8 @@ public final class RenderSmoke {
         final java.util.List<String> overlayAdds = new java.util.ArrayList<>();
         final java.util.List<File> overlayRemoves = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> removedRuns = new java.util.ArrayList<>();
+        final java.util.Map<File, Boolean> overlayShows = new java.util.LinkedHashMap<>();
+        final java.util.List<RunExpectation> hiddenOverlayRuns = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -209,6 +216,9 @@ public final class RenderSmoke {
                     case "--add-overlay": overlayAdds.add(args[++i]); break;
                     case "--remove-overlay": overlayRemoves.add(new File(args[++i])); break;
                     case "--expect-removed-run": removedRuns.add(RunExpectation.parse(args[++i])); break;
+                    case "--hide-overlay": overlayShows.put(new File(args[++i]), false); break;
+                    case "--show-overlay": overlayShows.put(new File(args[++i]), true); break;
+                    case "--expect-hidden-overlay-run": hiddenOverlayRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -382,10 +392,13 @@ public final class RenderSmoke {
         if (atakDir != null) {
             overlays = new OverlayStore(new File(atakDir));
             globe.addLayer(overlays.layer());
-            overlaysHeld = overlays.files().length > 0;
-            System.out.println("render-smoke: overlay store holds " + describeOverlays(overlays));
-        } else if (!overlayAdds.isEmpty() || !overlayRemoves.isEmpty()) {
-            System.err.println("render-smoke: --add-overlay and --remove-overlay need --atak-dir");
+            // the content gate wants pixels only from a file that is shown (G4.1c)
+            final String[] rows = overlays.roots();
+            for (int i = 3; i < rows.length; i += OverlayStore.ROOT_FIELDS) overlaysHeld |= "1".equals(rows[i]);
+            System.out.println("render-smoke: overlay store holds " + describeOverlays(overlays)
+                    + "; rows " + describeRoots(overlays));
+        } else if (!overlayAdds.isEmpty() || !overlayRemoves.isEmpty() || !overlayShows.isEmpty()) {
+            System.err.println("render-smoke: --add-overlay, --remove-overlay and --hide-overlay need --atak-dir");
             System.exit(2);
         }
         // --marker, --line, --polyline: G3.7b's marker layer, over the data layers as the app adds it
@@ -503,7 +516,7 @@ public final class RenderSmoke {
                     final int comma = spec.lastIndexOf(',');
                     final File f = new File(comma < 0 ? spec : spec.substring(0, comma));
                     final boolean ok = overlays.add(f, comma < 0 ? "ogr" : spec.substring(comma + 1));
-                    System.out.println("render-smoke: overlay " + f.getName() + (ok ? " added" : " NOT added"));
+                    System.out.println("render-smoke: overlay " + f.getName() + (ok ? " added; rows " + describeRoots(overlays) : " NOT added"));
                     overlaysAdded &= ok;
                 }
             }
@@ -588,6 +601,18 @@ public final class RenderSmoke {
                 removeHolds &= r.check(view, px, w, h);
         }
 
+        // --hide-overlay / --show-overlay: the File Overlays eye, kept in the store
+        boolean overlayHideHolds = true;
+        if (!overlayShows.isEmpty() && overlays != null) {
+            for (java.util.Map.Entry<File, Boolean> e : overlayShows.entrySet())
+                overlays.setVisible(e.getKey(), null, e.getValue());
+            glErrors += renderFor(ctx, view, frames, settleMs);
+            readOk &= NativeEgl.readPixels(px);
+            System.out.println("render-smoke: overlay visibility set; the rows are " + describeRoots(overlays));
+            for (RunExpectation r : hiddenOverlayRuns)
+                overlayHideHolds &= r.check(view, px, w, h);
+        }
+
         if (out != null) {
             try {
                 if (out.toLowerCase().endsWith(".png")) writePng(out, px, w, h); else writePpm(out, px, w, h);
@@ -619,7 +644,7 @@ public final class RenderSmoke {
         final long required = ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty());
         boolean pass = readOk && glErrors == 0 && sentinel == 0 && resizeSeen
                 && content >= required && windowOk && expectationsHold && picksHold && heightsHold && terrainHolds
-                && hideHolds && overlaysAdded && removeHolds;
+                && hideHolds && overlaysAdded && removeHolds && overlayHideHolds;
         if (content < required)
             System.err.println("render-smoke: FAIL: " + ContentGate.failure(content, required, w, h, !basemaps.isEmpty()));
         if (!expectationsHold)
@@ -630,6 +655,8 @@ public final class RenderSmoke {
             System.err.println("render-smoke: FAIL: no provider took an --add-overlay file");
         if (!removeHolds)
             System.err.println("render-smoke: FAIL: a removed overlay's pixels are still there (--remove-overlay)");
+        if (!overlayHideHolds)
+            System.err.println("render-smoke: FAIL: an overlay's pixels don't match its visibility (--hide-overlay)");
         if (!picksHold)
             System.err.println("render-smoke: FAIL: a click came back as the wrong place or marker (--expect-ground, --expect-marker)");
         if (!heightsHold)
@@ -647,6 +674,18 @@ public final class RenderSmoke {
         final StringBuilder sb = new StringBuilder();
         for (int i = 0; i + 1 < f.length; i += 2)
             sb.append(i == 0 ? "" : ", ").append(new File(f[i]).getName()).append(" (").append(f[i + 1]).append(')');
+        return sb.toString();
+    }
+
+    /** The File Overlays rows for the log: "line.kml: Folder shown 1/3 items", or "none". */
+    private static String describeRoots(OverlayStore o) {
+        final String[] r = o.roots();
+        if (r.length == 0) return "none";
+        final StringBuilder sb = new StringBuilder();
+        for (int i = 0; i + OverlayStore.ROOT_FIELDS <= r.length; i += OverlayStore.ROOT_FIELDS)
+            sb.append(i == 0 ? "" : ", ").append(new File(r[i]).getName()).append(": ").append(r[i + 2])
+              .append("1".equals(r[i + 3]) ? " shown " : " hidden ").append(r[i + 4]).append('/').append(r[i + 5])
+              .append(" items");
         return sb.toString();
     }
 

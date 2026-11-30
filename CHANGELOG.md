@@ -43,6 +43,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   overlay content source registers its importers as 5.5's does, so a
   sorted KML reaches the overlay store. At start-up the app imports what
   is waiting in its `atakdata` directory, as 5.5 does.
+- 5.5's Import Manager (G4.1c), at File › Import…: "Select Import Type"
+  offers Local SD, an open panel for files and folders with 5.5's import
+  extensions. Then "Suggested Import Strategy" asks Copy, Move or Use In
+  Place every time; 5.5 never shows its "remember this choice" box, so
+  neither does macTAK. The pick and overwrite prompts are 5.5's, and
+  failures show "Import Cancelled" with their reason. Imports post 5.5's
+  notices as macOS notifications ("Starting Import", "Finished Import",
+  which goes to the file when clicked, "Failed Import", "Error processing
+  file") and zoom to the file. A file imported again keeps its
+  visibility.
+- The Overlay Manager's File Overlays (G4.1c): a list per file type and a
+  row per imported file (per root folder), with 5.5's counts. A row shows
+  or hides its file, which stays so across launches, and its button goes
+  to the file. Multi-Select Delete removes a file from the map and the
+  disk, as 5.5 does. Show All off keeps the rows with a feature in view;
+  Self-Authored hides them. The CI overlay gate also hides a file, checks
+  it stays hidden after a relaunch, then shows it again.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks

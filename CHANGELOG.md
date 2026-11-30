@@ -35,6 +35,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (KML/KMZ, SHP, GPX, GML, GeoJSON, LPT, DRW, MVT). A CI render gate
   (`dev/g4/test/overlay-store.sh`) adds a KML while the map runs, then
   relaunches, removes it, and relaunches again.
+- 5.5's import resolvers (G4.1b): Swift ports of the kernel's
+  `ImportResolver` (copy, move or in place, with 5.5's precedence and
+  destination rules), `ImportKMLResolver`, the callback registry, the
+  importer manager, `GetKernelSorters`' order, and the one-file
+  (`ImportFileTask`) and directory (`ImportFilesTask`) imports. Each file
+  overlay content source registers its importers as 5.5's does, so a
+  sorted KML reaches the overlay store. At start-up the app imports what
+  is waiting in its `atakdata` directory, as 5.5 does.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks

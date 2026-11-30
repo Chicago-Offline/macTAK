@@ -8,9 +8,9 @@
 // provider parses them (getProviderHint). The parsing and the features stay
 // in the engine (EngineBridge.addOverlay); nothing here reads a feature.
 //
-// What is ported so far is what the overlays/ scan needs. The rest of 5.5's
-// source (its importer, notifications, Overlay Manager group and content
-// resolver) comes with G4.1b and G4.1c.
+// What is ported so far is what the overlays/ scan and the importers need
+// (FileOverlays). The rest of 5.5's source (its notifications, Overlay
+// Manager group and content resolver) comes with G4.1c.
 
 import Foundation
 
@@ -34,6 +34,12 @@ public struct SpatialDbContentSource: Sendable, Equatable {
     public let contentType: String
     /// getIconPath: an asset:// URI, or nil where 5.5 takes an Android resource.
     public let iconPath: String?
+    /// getFileMimeType.
+    public let fileMimeType: String
+    /// getSupportedMIMETypes: the file MIME type, and KMZ's for KML.
+    public var supportedMIMETypes: Set<String> {
+        type == "kml" ? [fileMimeType, "application/vnd.google-earth.kmz"] : [fileMimeType]
+    }
     /// getFileDirectoryName: every source in 5.5 keeps its files in overlays/.
     public let fileDirectoryName = Self.overlaysDirectory
     /// The lower-case name endings it parses.
@@ -84,29 +90,35 @@ public struct SpatialDbContentSource: Sendable, Equatable {
 
     public static let kml = SpatialDbContentSource(
         type: "kml", groupName: "KML", contentType: "KML", iconPath: "asset://icons/kml.png",
+        fileMimeType: "application/vnd.google-earth.kml+xml",
         extensions: [".kml", ".kmz"], zipEntryExtension: nil, provider: "ogr", zipProvider: nil)
     public static let shapefile = SpatialDbContentSource(
         type: "shp", groupName: "Shapefile", contentType: "Shapefile", iconPath: "asset://icons/esri.png",
+        fileMimeType: "application/octet-stream",
         extensions: [".shp"], zipEntryExtension: ".shp", provider: "ogr", zipProvider: "shp-zipped")
     public static let gpx = SpatialDbContentSource(
         type: "GPX", groupName: "GPX", contentType: "GPX", iconPath: "asset://icons/gpx.png",
+        fileMimeType: "application/gpx+xml",
         extensions: [".gpx"], zipEntryExtension: nil, provider: "ogr", zipProvider: nil)
     public static let gml = SpatialDbContentSource(
         type: "GML", groupName: "GML", contentType: "GML", iconPath: "asset://icons/esri.png",
+        fileMimeType: "application/octet-stream",
         extensions: [".gml"], zipEntryExtension: ".gml", provider: "ogr", zipProvider: "gml-zipped")
     public static let geoJSON = SpatialDbContentSource(
         type: "GeoJSON", groupName: "GeoJSON", contentType: "GeoJSON", iconPath: "asset://icons/esri.png",
+        fileMimeType: "application/octet-stream",
         extensions: [".geojson"], zipEntryExtension: ".geojson", provider: "ogr", zipProvider: "geojson-zipped")
     // FalconView's icons are Android resources (ic_falconview_lpt/drw): G4.3 brings them
     public static let lpt = SpatialDbContentSource(
-        type: "lpt", groupName: "LPT", contentType: "LPT", iconPath: nil,
+        type: "lpt", groupName: "LPT", contentType: "LPT", iconPath: nil, fileMimeType: "application/x-msaccess",
         extensions: [".lpt"], zipEntryExtension: nil, provider: "falconview", zipProvider: nil)
     public static let drw = SpatialDbContentSource(
-        type: "drw", groupName: "DRW", contentType: "DRW", iconPath: nil,
+        type: "drw", groupName: "DRW", contentType: "DRW", iconPath: nil, fileMimeType: "application/x-msaccess",
         extensions: [".drw"], zipEntryExtension: nil, provider: "falconview", zipProvider: nil)
     // MvtSpatialDb's icon is an Android resource (ic_mvt): G4.4b brings it
     public static let mvt = SpatialDbContentSource(
         type: "MVT", groupName: "Mapbox Vector Tiles", contentType: "MVT", iconPath: nil,
+        fileMimeType: "application/vnd.mapbox-vector-tile",
         extensions: [".mvt", ".mbtiles"], zipEntryExtension: nil, provider: "MVT", zipProvider: nil)
 
     /// WktMapComponent's sources in the order its scan visits them: its

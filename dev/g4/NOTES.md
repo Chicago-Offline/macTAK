@@ -629,15 +629,16 @@ listeners.
 **The app:**
 
 - **The Import Manager** (`ImportManager.swift`), at File › Import….
-  - "Select Import Type" offers Local SD and Choose App…. Gallery comes
+  - "Select Import Type" offers Local File and Choose App…. Gallery comes
     with G4.7b, KML Link and HTTP URL with G4.1d.
   - Choose App… is Android's other file pickers; here, the open panel
     with any file. As 5.5's `onReceive` runs it, the file isn't asked a
     strategy, so it is moved, and isn't zoomed to. 5.5 reads only the
     result's single URI, which Android leaves empty when several files are
     picked, so a pick of several imports nothing.
-  - Local SD is the open panel: "Select Files to Import", files and
-    folders, several at once. It shows 5.5's static extension list; the
+  - Local File is 5.5's Local SD, renamed because a Mac has no SD card
+    (owner, 2026-11-30). It is the open panel: "Select Files to
+    Import", files and folders, several at once. It shows 5.5's static extension list; the
     video and imagery suffixes 5.5 adds come with G4.7. It starts in
     `defaultDirectory`, else `lastDirectory`, which each import keeps.
   - Then "Suggested Import Strategy": Copy, Move or Use In Place.

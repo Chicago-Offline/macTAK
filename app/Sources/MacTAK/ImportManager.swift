@@ -2,14 +2,15 @@
 // importfiles/ui/ImportManagerView), reached from File › Import… as 5.5's
 // Import tool is from its tool menu:
 //
-// - "Select Import Type": Local SD and Choose App…. 5.5 offers Gallery
+// - "Select Import Type": Local File and Choose App…. 5.5 offers Gallery
 //   (G4.7b, with the JPEG resolver), KML Link and HTTP URL (G4.1d) between
 //   them;
-// - Local SD (ImportManagerFileBrowser): "Select Files to Import", files and
-//   folders, several at once, those with 5.5's import extensions shown
-//   (ImportFilesTask.getSupportedExtensions), starting where the last
-//   import was (getStartDirectory: "defaultDirectory", else
-//   "lastDirectory");
+// - Local File is 5.5's Local SD (ImportManagerFileBrowser), renamed for a
+//   Mac, where there is no SD card (owner, 2026-11-30): "Select Files to
+//   Import", files and folders, several at once, those with 5.5's import
+//   extensions shown (ImportFilesTask.getSupportedExtensions), starting
+//   where the last import was (getStartDirectory: "defaultDirectory",
+//   else "lastDirectory");
 // - "Suggested Import Strategy": Copy, Move or Use In Place, asked every
 //   time. 5.5 builds a "remember this choice" box but never shows it
 //   (`//d.setCustomView(cb)`), so nothing ever remembers the choice;
@@ -20,7 +21,7 @@
 //   FlagPromptOnMultipleMatch, FlagShowNotificationsDuringImport). 5.5
 //   reads only the result's one URI (getData), which Android leaves empty
 //   when several files are picked, so a pick of several imports nothing;
-// - each Local SD file is an ImportFileTask with the strategy and FlagValidateExt,
+// - each Local File file is an ImportFileTask with the strategy and FlagValidateExt,
 //   FlagPromptOverwrite, FlagPromptOnMultipleMatch,
 //   FlagShowNotificationsDuringImport and FlagZoomToFile. Its prompts are
 //   5.5's: "Select Desired Import Method for <name>" (one button per
@@ -57,7 +58,7 @@ final class ImportManager: ObservableObject {
     func showDialog() {
         let alert = NSAlert()
         alert.messageText = "Select Import Type"
-        alert.addButton(withTitle: "Local SD")
+        alert.addButton(withTitle: "Local File")
         alert.addButton(withTitle: "Choose App…")
         alert.addButton(withTitle: "Cancel")
         switch alert.runModal() {

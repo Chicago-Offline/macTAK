@@ -264,6 +264,14 @@ namespace {
     // stays for backends that do), so a window resize is destroy + recreate
     // on the same layer, config and context. Returns false with lastError
     // set.
+    //
+    // The rebuilt surface takes the layer's drawableSize as it is now,
+    // which during a live drag can already be past width x height: the
+    // host set the next size and queued it while this thread was rebuilding
+    // (observed 2026-11-30 in the app, "rebuilt surface did not take the new
+    // size" mid-drag). That size is the layer's truth and the queued resize
+    // will ask for it next, so the surface's own size is adopted; the caller
+    // reads it back (surfaceWidth/surfaceHeight).
     bool adoptSurfaceSize(int width, int height) {
         EGLint qw = 0, qh = 0;
         if (g.QuerySurface(g.dpy, g.surf, EGL_WIDTH, &qw)
@@ -297,11 +305,14 @@ namespace {
         qw = 0; qh = 0;
         if (!g.QuerySurface(g.dpy, g.surf, EGL_WIDTH, &qw)
                 || !g.QuerySurface(g.dpy, g.surf, EGL_HEIGHT, &qh)
-                || qw != width || qh != height) {
-            setError("resize: rebuilt surface did not take the new size");
+                || qw <= 0 || qh <= 0) {
+            setError("resize: rebuilt surface has no size");
             return false;
         }
-        g.width = width; g.height = height;
+        if (qw != width || qh != height)
+            std::fprintf(stderr, "mactak_egl: resize to %dx%d: the layer moved on, the surface took %dx%d\n",
+                         width, height, qw, qh);
+        g.width = qw; g.height = qh;
         return true;
     }
 }
@@ -446,6 +457,10 @@ JNIEXPORT jboolean JNICALL Java_mactak_render_NativeEgl_resize
     if (width <= 0 || height <= 0) { setError("resize: bad arguments"); return JNI_FALSE; }
     return adoptSurfaceSize(width, height) ? JNI_TRUE : JNI_FALSE;
 }
+
+// The current surface's size, as resize adopted it (the layer's, after a race).
+JNIEXPORT jint JNICALL Java_mactak_render_NativeEgl_surfaceWidth(JNIEnv *, jclass) { return g.width; }
+JNIEXPORT jint JNICALL Java_mactak_render_NativeEgl_surfaceHeight(JNIEnv *, jclass) { return g.height; }
 
 // M3.1: present the window surface's back buffer to its CAMetalLayer.
 JNIEXPORT jboolean JNICALL Java_mactak_render_NativeEgl_swap(JNIEnv *, jclass)

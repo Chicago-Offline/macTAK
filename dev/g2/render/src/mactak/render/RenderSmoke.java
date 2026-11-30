@@ -60,6 +60,10 @@ public final class RenderSmoke {
       + "  --resize WxH  resize the surface mid-run (before the 2nd frame), the\n"
       + "                M3.1 dynamic-size exercise; PASS requires the resize to\n"
       + "                have gone through and the size-change listener to fire\n"
+      + "  --resize-race WxH  with --window and --resize: the host's layer moves on to WxH\n"
+      + "                while the engine is asked for the --resize size, as a live drag\n"
+      + "                races the render thread; PASS requires the surface to take WxH\n"
+      + "                and the host's queued resize to WxH to go through (no-op)\n"
       + "  --window WxH  render into a CAMetalLayer window surface instead of the pbuffer\n"
       + "                (off-screen harness layer, no GUI session; --resize goes through\n"
       + "                the host's drawableSize first)\n"
@@ -151,6 +155,7 @@ public final class RenderSmoke {
         String egl = null, gles = null, out = null, layerDb = null;
         int w = 512, h = 512, frames = 5;
         int resizeW = 0, resizeH = 0;
+        int raceW = 0, raceH = 0;
         boolean windowMode = false;
         String windowHostLib = null;
         long layerPtr = 0;
@@ -225,6 +230,12 @@ public final class RenderSmoke {
                         if (resizeW <= 0 || resizeH <= 0) { System.err.print(USAGE); System.exit(2); }
                         break;
                     }
+                    case "--resize-race": {
+                        String[] wh = args[++i].split("x");
+                        raceW = Integer.parseInt(wh[0]); raceH = Integer.parseInt(wh[1]);
+                        if (raceW <= 0 || raceH <= 0) { System.err.print(USAGE); System.exit(2); }
+                        break;
+                    }
                     case "--window-host": windowHostLib = args[++i]; break;
                     case "--window": {
                         String[] wh = args[++i].split("x");
@@ -248,6 +259,12 @@ public final class RenderSmoke {
         }
         if (libs.isEmpty() || egl == null || gles == null) { System.err.print(USAGE); System.exit(2); }
         if (windowMode && windowHostLib == null) { System.err.print(USAGE); System.exit(2); }
+        if (raceW > 0 && (!windowMode || resizeW <= 0)) {
+            System.err.println("render-smoke: --resize-race needs --window and --resize");
+            System.exit(2);
+        }
+        // the size the host's layer takes mid-run: --resize's, or past it (--resize-race)
+        final int layerW = raceW > 0 ? raceW : resizeW, layerH = raceW > 0 ? raceH : resizeH;
 
         if (!windowMode && (Math.max(w, h) > NativeEgl.MAX_PBUFFER_SIZE
                 || Math.max(resizeW, resizeH) > NativeEgl.MAX_PBUFFER_SIZE)) {
@@ -470,21 +487,29 @@ public final class RenderSmoke {
                     // The host resizes its layer first, the way a user drag
                     // would; the drawableSize read-back is the host's truth,
                     // and ctx.resize() below proves EGL tracks the layer.
-                    if (!WindowHost.resizeWindow(layerPtr, resizeW, resizeH)) {
+                    // --resize-race: the drag has moved the layer on past the
+                    // size the render thread is about to ask for
+                    if (!WindowHost.resizeWindow(layerPtr, layerW, layerH)) {
                         System.err.println("render-smoke: FAIL: host resize refused: " + WindowHost.getError());
                         System.exit(1);
                     }
                     final long truth = WindowHost.drawableSize(layerPtr);
-                    hostTruthOk = WindowHost.widthOf(truth) == resizeW && WindowHost.heightOf(truth) == resizeH;
+                    hostTruthOk = WindowHost.widthOf(truth) == layerW && WindowHost.heightOf(truth) == layerH;
                     if (!hostTruthOk) {
                         System.err.println("render-smoke: FAIL: host layer drawableSize is "
                                 + WindowHost.widthOf(truth) + "x" + WindowHost.heightOf(truth)
-                                + ", expected " + resizeW + "x" + resizeH);
+                                + ", expected " + layerW + "x" + layerH);
                         System.exit(1);
                     }
                 }
                 if (!ctx.resize(resizeW, resizeH)) {
                     System.err.println("render-smoke: FAIL: resize refused: "
+                            + NativeEgl.getString(NativeEgl.STR_LAST_ERROR));
+                    System.exit(1);
+                }
+                // the host's queued resize to the layer's size: a no-op now
+                if (raceW > 0 && !ctx.resize(raceW, raceH)) {
+                    System.err.println("render-smoke: FAIL: the queued resize refused: "
                             + NativeEgl.getString(NativeEgl.STR_LAST_ERROR));
                     System.exit(1);
                 }
@@ -607,10 +632,10 @@ public final class RenderSmoke {
         NativeEgl.destroy();
         if (windowMode && layerPtr != 0) WindowHost.close(layerPtr);
 
-        boolean resizeSeen = resizeW <= 0 || (seenSize[0] == resizeW && seenSize[1] == resizeH);
+        boolean resizeSeen = resizeW <= 0 || (seenSize[0] == layerW && seenSize[1] == layerH);
         if (!resizeSeen)
             System.err.println("render-smoke: FAIL: resize listener saw " + seenSize[0] + "x" + seenSize[1]
-                    + ", expected " + resizeW + "x" + resizeH);
+                    + ", expected " + layerW + "x" + layerH);
         boolean windowOk = !windowMode || (hostTruthOk && presented > 0 && swapFails == 0);
         if (windowMode && presented == 0)
             System.err.println("render-smoke: FAIL: no frame was ever presented");

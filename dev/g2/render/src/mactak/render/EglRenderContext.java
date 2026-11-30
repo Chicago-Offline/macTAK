@@ -73,17 +73,20 @@ final class EglRenderContext extends GLMapSurface {
      * Resize the surface at run time; render-thread only, because the engine
      * renders on this surface and the swap must not race the rebuild. Fires
      * {@link OnSizeChangedListener} once the new size is live (GLMapView
-     * implements the listener and re-lays out on its next frame). Returns
-     * false with the size unchanged if EGL refused; NativeEgl's lastError
-     * says why.
+     * implements the listener and re-lays out on its next frame). The size
+     * taken is the surface's own: a window surface takes its layer's, which
+     * a live drag can have moved past the one asked for, and the host's
+     * queued resize then asks for that size, a no-op here. Returns false
+     * with the size unchanged if EGL refused; NativeEgl's lastError says why.
      */
     boolean resize(int newWidth, int newHeight) {
         if (!isRenderThread())
             throw new IllegalStateException("resize off the render thread");
         if (newWidth == width && newHeight == height) return true;
         if (!NativeEgl.resize(newWidth, newHeight)) return false;
-        width = newWidth;
-        height = newHeight;
+        // the surface's own size: past the one asked for when the layer moved on mid-drag
+        width = NativeEgl.surfaceWidth();
+        height = NativeEgl.surfaceHeight();
         final OnSizeChangedListener[] ls;
         synchronized (listeners) { ls = listeners.toArray(new OnSizeChangedListener[0]); }
         for (OnSizeChangedListener l : ls) l.onSizeChanged(this, width, height);

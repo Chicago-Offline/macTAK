@@ -473,6 +473,16 @@ was suggested in the sanity check but not adopted.
   still race; the G2 gates never resize then, and the app shows the
   failure rather than hanging.
 
+  **Follow-up (2026-11-30, `fix/live-resize-race`):** the same check also
+  failed during a live drag-resize, long after start-up. The host sets the
+  layer's next size and queues it while the render thread rebuilds the
+  surface for the previous one, and ANGLE sizes the rebuilt surface from
+  the layer as it is then. `adoptSurfaceSize` now keeps the size the
+  surface took, `EglRenderContext.resize` reads it back
+  (`NativeEgl.surfaceWidth`/`surfaceHeight`), and the queued resize to it
+  is a no-op. The render harness's `--resize-race` reproduces it (CI's
+  window-surface step) and failed before the fix with the app's message.
+
 ## G3.1 — commo from Swift (2026-11-13, branch `g3/commo-from-swift`)
 
 ### What changed

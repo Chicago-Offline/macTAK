@@ -45,8 +45,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is waiting in its `atakdata` directory, as 5.5 does.
 - 5.5's Import Manager (G4.1c), at File › Import…: "Select Import Type"
   offers Local SD, an open panel for files and folders with 5.5's import
-  extensions. Then "Suggested Import Strategy" asks Copy, Move or Use In
-  Place every time; 5.5 never shows its "remember this choice" box, so
+  extensions, and Choose App…, an open panel for any one file, which is
+  moved in without a strategy prompt, as 5.5's is. After Local SD,
+  "Suggested Import Strategy" asks Copy, Move or Use In Place every time; 5.5 never shows its "remember this choice" box, so
   neither does macTAK. The pick and overwrite prompts are 5.5's, and
   failures show "Import Cancelled" with their reason. Imports post 5.5's
   notices as macOS notifications ("Starting Import", "Finished Import",

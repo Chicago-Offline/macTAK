@@ -2,10 +2,9 @@
 // importfiles/ui/ImportManagerView), reached from File › Import… as 5.5's
 // Import tool is from its tool menu:
 //
-// - "Select Import Type": Local SD. 5.5 offers Gallery (G4.7b, with the
-//   JPEG resolver), KML Link and HTTP URL (G4.1d) there too, and "Choose
-//   App…", Android's own file pickers, which on a Mac are the same open
-//   panel as Local SD;
+// - "Select Import Type": Local SD and Choose App…. 5.5 offers Gallery
+//   (G4.7b, with the JPEG resolver), KML Link and HTTP URL (G4.1d) between
+//   them;
 // - Local SD (ImportManagerFileBrowser): "Select Files to Import", files and
 //   folders, several at once, those with 5.5's import extensions shown
 //   (ImportFilesTask.getSupportedExtensions), starting where the last
@@ -14,7 +13,14 @@
 // - "Suggested Import Strategy": Copy, Move or Use In Place, asked every
 //   time. 5.5 builds a "remember this choice" box but never shows it
 //   (`//d.setCustomView(cb)`), so nothing ever remembers the choice;
-// - each file is an ImportFileTask with the strategy and FlagValidateExt,
+// - Choose App… (ACTION_GET_CONTENT, "file/*", several allowed) is
+//   Android's other file pickers; on a Mac, the open panel, any file. Its
+//   result is onReceive's: no strategy prompt, so the file is moved, and
+//   no zoom (FlagValidateExt, FlagPromptOverwrite,
+//   FlagPromptOnMultipleMatch, FlagShowNotificationsDuringImport). 5.5
+//   reads only the result's one URI (getData), which Android leaves empty
+//   when several files are picked, so a pick of several imports nothing;
+// - each Local SD file is an ImportFileTask with the strategy and FlagValidateExt,
 //   FlagPromptOverwrite, FlagPromptOnMultipleMatch,
 //   FlagShowNotificationsDuringImport and FlagZoomToFile. Its prompts are
 //   5.5's: "Select Desired Import Method for <name>" (one button per
@@ -52,8 +58,27 @@ final class ImportManager: ObservableObject {
         let alert = NSAlert()
         alert.messageText = "Select Import Type"
         alert.addButton(withTitle: "Local SD")
+        alert.addButton(withTitle: "Choose App…")
         alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { importLocalFile() }
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: importLocalFile()
+        case .alertSecondButtonReturn: chooseApp()
+        default: break
+        }
+    }
+
+    /// Choose App…: any file, then onReceive's import of the one picked.
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        guard panel.urls.count == 1, let file = panel.urls.first else {
+            NSLog("ImportManager: Skipping result, no data")
+            return
+        }
+        run([file], flags: [.validateExt, .promptOverwrite, .promptOnMultipleMatch, .showNotificationsDuringImport])
     }
 
     /// importLocalFile: the file browser, then the strategy.
@@ -102,11 +127,16 @@ final class ImportManager: ObservableObject {
 
     /// importAction: one ImportFileTask per file.
     private func importAction(_ files: [URL], strategy: ImportFileTask.Flags) {
+        run(files, flags: strategy.union([.validateExt, .promptOverwrite, .promptOnMultipleMatch,
+                                          .showNotificationsDuringImport, .zoomToFile]))
+    }
+
+    /// An ImportFileTask with `flags` for each file, with 5.5's prompts.
+    private func run(_ files: [URL], flags: ImportFileTask.Flags) {
         guard let resolvers else { return }
         let task = ImportFileTask(
             resolvers: resolvers,
-            flags: strategy.union([.validateExt, .promptOverwrite, .promptOnMultipleMatch,
-                                   .showNotificationsDuringImport, .zoomToFile]),
+            flags: flags,
             choose: { file, candidates in
                 await MainActor.run { Self.chooseResolver(file, candidates.map(\.displayableName)) }
             },

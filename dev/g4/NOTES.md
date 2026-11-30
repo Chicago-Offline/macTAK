@@ -259,8 +259,12 @@ Each PR appends its as-built section here, as in G3.
 - **c `g4/feature-details`.** 5.5's feature details and editing for
   imported overlays (`FeaturesDetailsDropdownReceiver`,
   `FeatureEditDropdownReceiver`, `FeatureEditListUserSelect`), written
-  back through the store. Gate: a model test of an edit kept across a
-  relaunch, and the owner's hand check.
+  back through the store. With them, File Overlays' rows open onto their
+  folders and features (`FeatureSetHierarchyListItem`'s children,
+  `FeatureHierarchyListItem`), and the Overlay Manager's search finds
+  features (`find`), as 5.5 does (moved here from G4.1c, owner
+  2026-11-30). Gate: a model test of an edit kept across a relaunch, and
+  the owner's hand check.
 
 #### G4.3, FalconView
 
@@ -625,10 +629,13 @@ listeners.
 **The app:**
 
 - **The Import Manager** (`ImportManager.swift`), at File › Import….
-  - "Select Import Type" offers Local SD. Gallery comes with G4.7b, KML
-    Link and HTTP URL with G4.1d. 5.5's "Choose App…" is Android's
-    other file pickers; on a Mac that is the same open panel, so it isn't
-    offered.
+  - "Select Import Type" offers Local SD and Choose App…. Gallery comes
+    with G4.7b, KML Link and HTTP URL with G4.1d.
+  - Choose App… is Android's other file pickers; here, the open panel
+    with any file. As 5.5's `onReceive` runs it, the file isn't asked a
+    strategy, so it is moved, and isn't zoomed to. 5.5 reads only the
+    result's single URI, which Android leaves empty when several files are
+    picked, so a pick of several imports nothing.
   - Local SD is the open panel: "Select Files to Import", files and
     folders, several at once. It shows 5.5's static extension list; the
     video and imagery suffixes 5.5 adds come with G4.7. It starts in
@@ -671,8 +678,9 @@ listeners.
     box. Self-Authored drops every row: `MapItemFilter` rejects feature
     sets.
   - 5.5 opens a row onto its folders and features, and its search finds
-    features. Those rows come with feature details (G4.2c); until then a
-    click on a row does nothing and a search finds no file rows.
+    features. Those rows come with feature details (G4.2c, owner
+    2026-11-30); until then a click on a row does nothing and a search
+    finds no file rows.
 
 **Gate:**
 

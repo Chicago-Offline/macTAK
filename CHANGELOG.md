@@ -62,6 +62,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   disk, as 5.5 does. Show All off keeps the rows with a feature in view;
   Self-Authored hides them. The CI overlay gate also hides a file, checks
   it stays hidden after a relaunch, then shows it again.
+- 5.5's KML Link and HTTP URL (G4.1d). The Import Manager's two remote
+  sources open 5.5's add dialog: a name, a URL with its history, auto
+  refresh (at least 10 s) and "remove local content upon shutdown". An
+  HTTP URL downloads the file and imports it as any import does. A KML
+  network link downloads with every link inside it, imports them where
+  they land, and refreshes on its interval, its inner links too. A
+  `.kml` of network links or an `.xml` of resources imports as links.
+  Sites that ask for a login get 5.5's "Login to" prompt, and the login is
+  kept in the Keychain. A TAK server's own https:8443 URLs use its client
+  certificate. Resources are kept in 5.5's `import_links.xml` format.
+- The Overlay Manager's Network Resources (G4.1d): each resource with its
+  status, type and inner links, an eye for its overlays, and 5.5's
+  Download/Stream, Edit and Delete (local content only, or the resource
+  too). A resource shared as CoT `b-i-r-r` is added with a notice.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks
@@ -202,6 +216,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   crashes the app (#270). commo's `ContactManager` never unregistered
   from the streaming layer, which could tell it a stream was up after it
   was freed; commo patch 0010 unregisters it (dev/g3/NOTES.md, trap 23).
+
+### Security
+
+- Remote import checks HTTPS certificates (G4.1d). ATAK 5.5 accepts any
+  certificate for KML Link and HTTP URL downloads, then sends the saved
+  password; macTAK refuses a certificate the Mac doesn't trust, or, for a
+  connected TAK server, one that doesn't chain to its truststore (owner's
+  decision, 2026-11-30).
+- The app allows plain `http://` to any host, as ATAK 5.5 does, for KML
+  Link and HTTP URL (`NSAllowsArbitraryLoads`). HTTPS certificates are
+  still checked.
 
 ## [0.4.0] - 2026-11-26 — G3: the core client, and G2's gate closed
 

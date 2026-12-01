@@ -58,6 +58,15 @@ public protocol ImportNotifier: AnyObject {
     /// A notice; one posted again with the same id replaces it. A tap on a
     /// notice with `zoomTo` goes to that file (ZOOM_TO_FILE_ACTION).
     func post(id: String, title: String, message: String?, tone: NoticeTone, zoomTo: String?)
+    /// A notice whose tap opens the Overlay Manager at Network Resources
+    /// (MANAGE_HIERARCHY, G4.1d).
+    func postOpeningNetworkResources(id: String, title: String, message: String?, tone: NoticeTone)
+}
+
+extension ImportNotifier {
+    public func postOpeningNetworkResources(id: String, title: String, message: String?, tone: NoticeTone) {
+        post(id: id, title: title, message: message, tone: tone, zoomTo: nil)
+    }
 }
 
 @MainActor
@@ -239,6 +248,32 @@ public final class FileOverlays: ObservableObject {
         guard let flat = engine?.overlayRoots(box: nil),
               let bounds = Self.parseRoots(flat).first(where: { $0.row.path == path })?.row.bounds else { return }
         fit?(bounds.corners)
+    }
+
+    /// Each stored file's overlay, shown when any root folder is (one store
+    /// query; FileOverlayContentHandler is a Visibility).
+    public func visibilityByPath() -> [String: Bool] {
+        guard let flat = engine?.overlayRoots(box: nil) else { return [:] }
+        var out: [String: Bool] = [:]
+        for r in Self.parseRoots(flat) { out[r.row.path] = (out[r.row.path] ?? false) || r.row.visible }
+        return out
+    }
+
+    /// Shows or hides a whole file's overlay.
+    public func setVisible(path: String, _ visible: Bool) {
+        guard visibilityByPath()[path] != nil else { return }
+        engine?.setOverlayVisible(path: path, root: nil, visible: visible)
+    }
+
+    /// A file's overlay leaves the store (its content handler's
+    /// deleteContent, or ImportReceiver.remove); the file is the caller's.
+    public func removeContent(path: String) {
+        guard let flat = engine?.overlayRoots(box: nil),
+              let type = Self.parseRoots(flat).first(where: { $0.row.path == path })?.type,
+              let source = SpatialDbContentSource.all.first(where: { $0.type == type }),
+              let importer = manager?.findImporter(contentType: source.contentType, mime: source.fileMimeType)
+        else { return }
+        _ = importer.deleteData(URL(fileURLWithPath: path), mime: source.fileMimeType)
     }
 
     /// FeatureSetHierarchyListItem.delete: the row's file, from the store

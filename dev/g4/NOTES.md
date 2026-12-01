@@ -235,6 +235,8 @@ Each PR appends its as-built section here, as in G3.
   - Fetches go only to the URL the user entered, or to a network link
     in a KML the user imported, as 5.5 does. Nothing is fetched behind
     a parser, which #167 guards.
+  - Not as 5.5 (owner, 2026-11-30): HTTPS certificates are checked. 5.5
+    accepts any certificate here and then sends the saved password.
   - Gate: CI imports a file and a network link from a local fake HTTP
     server and sees one refresh. `make test-gdal-network` still sees no
     other request.
@@ -701,3 +703,160 @@ listeners.
   imported at start-up, and the sidebar listed it under File Overlays
   (2026-11-30). The suite's files were removed afterwards.
 - The owner's hand check covers the dialogs and notices.
+
+## G4.1d as built (`g4/remote-import`)
+
+5.5's KML Link and HTTP URL, read from `ImportManagerView`,
+`AddEditResource`, `ImportManagerMapOverlay`, `RemoteResourceListItem`,
+`RemoteResource(s)`, `RemoteResourceResolver`, `ImportFileDownloader`,
+`KMLNetworkLinkDownloader`, `NetworkLinkRefresh`, `ImportRemoteFileTask`,
+`ImportNetworkLinksTask`, `ImportManagerDropdown`, the remote parts of
+`ImportExportMapComponent` and `KMLUtil`, and
+`AtakAuthenticationHandlerHTTP`. All Swift, in
+`MacTAKComms/ImportFiles/Remote` and the app; the engine is unchanged.
+
+**The resources** (`NetworkResources`, `RemoteResource`):
+
+- A resource has a name, a type (`KML`, `KMZ` or anything else), a URL,
+  its local file, MD5 and time, a refresh in seconds, "remove on exit",
+  and children (the links found inside a network link).
+- They are kept by name in `tools/import/import_links.xml`, as Simple XML
+  2.7.1 writes it. The format was checked against the jar at the pin:
+  element order, indents, escaping, and `<version>1</version>` last. The
+  reader is as strict as Simple's: an unknown element, a missing field,
+  a padded number or no `<version>` fails the whole file.
+- They are read once the overlay store is open. Each refreshing every
+  10 s or more starts downloading, without notices.
+- Adding a received resource whose name another URL holds renames it
+  (`getNonDuplicateName`, ".2" first: 5.5 counts the original as 1). The
+  same URL only updates the refresh and "remove on exit". Two resources
+  with one MD5 at different paths: the older's file is deleted and it
+  points at the newer.
+- A delete takes the resource's file, its children's, their overlays,
+  and its refresh; "content only" keeps the resource. At quit, those set
+  to remove on exit do, while the store is still open.
+- CoT `b-i-r-r` from another device is added (renaming as above) with
+  "Network Resource Configuration Received", which opens Network
+  Resources when clicked. `toCot` is ported; Share, which sends it in a
+  mission package, comes with G4.5c.
+
+**HTTP URL** (`ImportFileDownloader`, `ImportRemoteFileTask`): the file
+goes to where it was last kept, else `atak/tmp/<name>`, with the reply's
+Content-Type extension when the name lacks it (`ResourceFile`'s table,
+matched whole). Then `ImportFileTask` sorts it with only
+`FlagSkipDeleteOnMD5Match`: no prompts, the first resolver, moved. The
+resource takes the sorted file's path, MD5, type and time.
+
+- 5.5's quirk, kept: a file that sorts as KML makes the resource's type
+  `KML`, so its next download is a network link's (below), imported in
+  place from `tmp/`.
+
+**KML Link** (`KMLNetworkLinkDownloader`, `ImportNetworkLinksTask`):
+
+- The file goes to `atak/tmp/<name-based UUID of name + URL>/`, emptied
+  first. A name without `.kml`/`.kmz` is lower-cased and gets `.kmz` for
+  a zip, else `.kml`.
+- Every http(s) NetworkLink in it (a KMZ's first KML) is fetched next, to
+  `<file>-<href, ':' dropped, '/' as '-'>`, as a child of the top
+  resource, until none are left.
+- Each KML file there is imported where it is, with no notices; the
+  resource or child with that path takes its path, MD5, type and time.
+- With a refresh, the resource refreshes, and each `onInterval` link
+  inside refreshes as its own resource named `<file>-<link name>`, which
+  5.5 then saves as a top-level resource (kept).
+- `NetworkLinkRefresh` cancels a name's old task on a new interval but
+  keeps it first in its list, so a later stop reaches the cancelled task
+  and the new one runs on (kept, as 5.5 does).
+- Not yet: 5.5 also sorts a link's GRG and KMZ files. They join with
+  those resolvers (G4.7a, G4.2a); a KMZ link is fetched and its links
+  followed, but not imported yet.
+
+**`RemoteResourceResolver`**, added to the kernel resolvers as
+`LayersMapComponent` adds it:
+
+- A `.kml` with `<kml` and `<NetworkLink` (each in some 8192-character
+  buffer), or an `.xml` whose first buffer holds `<RemoteResource>`.
+- One link opens the add dialog on it; more are added with "Added N KML
+  network links" and Network Resources opens. 5.5's quirks, kept: an XML
+  that fails to load adds none with "Added 0 KML network links", and
+  `sanitizeFilename` drops a `?` before the type is cut at it
+  (`data.kmz?x=1` gives type `KMZX=1`).
+- The KML is then imported in place by the KML importer, and
+  `beginImport` returns false. So when the user picks Network Resource,
+  the KML resolver sorts the file too, as on 5.5.
+
+**The connection** (`RemoteHTTP`):
+
+- User-Agent "TAK", 30 s timeouts. A status of 400 or more fails. A KML
+  download follows a redirect to any http(s) URL, a file download only to
+  its own scheme.
+- Basic auth as `AtakAuthenticationHandlerHTTP`. A host that answered
+  401/403 is marked; it is tried with the saved login, then up to three
+  times with what the user enters. Each entry is saved (Keychain internet
+  passwords, one set per settings suite). A host the user cancels isn't
+  asked again this session. URLSession's own retry of a challenged
+  request is cancelled, so the server sees what 5.5 sends.
+- An https URL on port 8443 whose host is a connected TAK server goes
+  through commo's curl with that server's client certificate and
+  truststore, as 5.5's `TakHttpClient`. `mactak_commo_https_get` gained a
+  client PKCS#12 and the reply's Content-Type for it.
+- **Not as 5.5 (owner, 2026-11-30): certificates are checked.** 5.5
+  accepts any HTTPS certificate here (`setAcceptAllVerifier`) and then
+  sends the saved password. macTAK uses the Mac's trust, and a TAK
+  server's own truststore for that server; an untrusted certificate fails
+  with 5.5's "Remote … Download Failed" notice.
+- Plain `http://` works for any host, as 5.5's manifest allows
+  (`usesCleartextTraffic`): `app/Info.plist` sets ATS's
+  `NSAllowsArbitraryLoads`. Without it, macOS refused plain HTTP to a
+  named host; IP addresses and `localhost` were exempt, so the tests and
+  a `127.0.0.1` feed didn't show it (found in the owner's hand check).
+  Checked in a bundled probe: plain HTTP loads, and self-signed, expired
+  and wrong-host certificates are still refused.
+
+**The app:**
+
+- The Import Manager offers Local File, KML Link, HTTP URL and Choose
+  App…. KML Link and HTTP URL open `AddEditResource` as a sheet:
+  - status, Import (a `.kml`/`.xml` of links), Name (5.5's characters),
+    URL with its 10-entry history, Auto Refresh (300 s when first
+    ticked, at least 10), Remove Local Content Upon Shutdown, and when
+    editing the type, MD5, path and GMT time;
+  - Cancel asks unless nothing changed. Add or Update checks the form
+    (5.5's toasts, incl. Android's `WEB_URL` pattern), says what 5.5
+    says, and opens Network Resources. Turning auto refresh off asks
+    first, as on 5.5.
+- **Network Resources** in the Overlay Manager, order 8, hidden when
+  empty:
+  - a row per resource, its sub-links under it: a green or red status,
+    the type and "(N sub-links)", and an eye once its files are in the
+    store, binary as 5.5's `VisibilityMultiplexer` is;
+  - Download (Stream with a refresh) after "Verify Download"; Edit; and
+    Delete, "Local content only" or "Content and configuration". Share
+    is greyed out until G4.5c;
+  - the list's + opens the Import Manager; Multi-Select deletes resources;
+  - Show All keeps every row (a row has no place). Self-Authored keeps
+    only rows with sub-links (`MapItemFilter`). Search finds a top row by
+    title, URL or type.
+- The basic-auth prompt is 5.5's "Login to <host>", with the 401/403
+  reason and Show Password. Toasts show for 3.5 s over the map.
+- Not ported: the `tak://com.atakmap.app/import?url=` launch URI
+  (`INTERNAL_TRANSIENT`), as macTAK registers no URL scheme yet.
+
+**Gate:** `NetworkResourcesTests` (22), run in CI by `make test-app`
+against a local HTTP server:
+
+- `import_links.xml` byte for byte against Simple's output, and Simple's
+  failures;
+- the network-link parse and its quirks, and the resolver's match;
+- an HTTP URL downloaded, sorted and saved, then downloaded again as a
+  link;
+- a network link and the link inside it imported in place, one refresh of
+  the link, and the inner link refreshing on its own;
+- basic auth asked once, saved and reused, and three wrong logins
+  failing;
+- a self-signed HTTPS server refused (`openssl s_server` with the test
+  PKI);
+- the list's rules, the refresh quirk, CoT, the dialog's checks and
+  outcomes, and the Overlay Manager's list.
+
+`make test-gdal-network` is unchanged: OGR still makes no request.

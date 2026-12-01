@@ -307,6 +307,19 @@ public final class ServerConnections: ObservableObject {
         Task { try? await client.disconnect(endpoint: endpoint) }
     }
 
+    /// Hears CoT b-i-r-r, a shared Network Resource (NetworkResources.receive).
+    public var onRemoteResource: ((CotEvent) -> Void)?
+
+    /// The TAK servers connected now, by host, and their TLS for remote
+    /// import's https:8443 (TAKServerListener.getConnectedServers).
+    public func connectedServerTLS(host: String) -> TakServerTLS? {
+        guard let server = servers.first(where: { status[$0.id] == .connected && $0.address.host == host }),
+              let identity = server.identity, let truststore = server.truststore,
+              let credentials = try? identities.credentials(identity: identity, truststore: truststore),
+              let pem = try? identities.truststorePEM(truststore) else { return nil }
+        return TakServerTLS(identity: credentials.identity, identityPassword: credentials.identityPassword, caPEM: pem)
+    }
+
     func handle(_ event: CommoEvent) {
         mesh?.handle(event)
         let server: (String) -> UUID? = { endpoint in self.endpoints.first { $0.value == endpoint }?.key }
@@ -322,6 +335,11 @@ public final class ServerConnections: ObservableObject {
         case let .cot(xml, endpoint):
             items.receive(xml, via: server(endpoint).map { .server($0) } ?? .mesh)
             chat?.receive(xml)
+            // ImportExportMapComponent.onCotEvent: a Network Resource (G4.1d)
+            if xml.contains(RemoteResource.cotType), let onRemoteResource,
+               let event = try? CotEvent.parse(xml), event.type == RemoteResource.cotType {
+                onRemoteResource(event)
+            }
         case let .contactRemoved(uid):
             contacts.remove(uid)
         default:

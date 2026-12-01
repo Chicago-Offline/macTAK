@@ -38,7 +38,7 @@ public struct SpatialDbContentSource: Sendable, Equatable {
     public let fileMimeType: String
     /// getSupportedMIMETypes: the file MIME type, and KMZ's for KML.
     public var supportedMIMETypes: Set<String> {
-        type == "kml" ? [fileMimeType, "application/vnd.google-earth.kmz"] : [fileMimeType]
+        type == "kml" ? [fileMimeType, Self.kmzMimeType] : [fileMimeType]
     }
     /// getFileDirectoryName: every source in 5.5 keeps its files in overlays/.
     public let fileDirectoryName = Self.overlaysDirectory
@@ -52,6 +52,8 @@ public struct SpatialDbContentSource: Sendable, Equatable {
 
     /// 5.5's FileSystemUtils.OVERLAYS_DIRECTORY.
     public static let overlaysDirectory = "overlays"
+    /// KmlFileSpatialDb.KMZ_FILE_MIME_TYPE.
+    public static let kmzMimeType = "application/vnd.google-earth.kmz"
 
     /// processAccept: a readable file it parses is accepted, a directory is
     /// looked into, anything else rejected. A .zip is the SHP, GML or

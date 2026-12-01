@@ -54,6 +54,7 @@ struct MacTAKApp: App {
                 .environmentObject(delegate.routeActions)
                 .environmentObject(delegate.overlayManager)
                 .modifier(ImportCancelledAlert(manager: delegate.importManager))
+                .modifier(NetworkResourcesUIModifier(presenter: delegate.networkUI))
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 1200, height: 800)
@@ -136,6 +137,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let notices = ImportNotices()
     /// The Import Manager (G4.1c).
     let importManager: ImportManager
+    /// The Network Resources (G4.1d), and their dialogs and toasts.
+    private(set) var networkResources: NetworkResources?
+    let networkUI = NetworkResourcesPresenter()
+    /// Remote import's HTTP (G4.1d).
+    private var remoteHTTP: RemoteHTTP?
     /// The exit run's script, when `--exit-script` names one.
     private let exitScript: ExitScript?
 
@@ -179,6 +185,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notices.zoomTo = { [weak overlays] path in overlays?.goTo(path: path) }
             host.fileOverlays = overlays
             importResolvers = resolvers
+            // 5.5's KML Link and HTTP URL (G4.1d): a login per host in the
+            // Keychain, one set per settings suite
+            let logins = KeychainHTTPCredentials(label: "macTAK HTTP basic auth" + (suite.map { " (\($0))" } ?? ""))
+            let http = RemoteHTTP(credentials: logins)
+            let resources = NetworkResources(atakDir: atakDir, fetcher: http, resolvers: resolvers,
+                                             importers: importers, settings: settings)
+            resources.files = overlays
+            resources.notifier = notices
+            resources.ui = networkUI
+            networkUI.resources = resources
+            http.prompt = { [networkUI] url, status in
+                await MainActor.run {
+                    networkUI.login(url, previousStatus: status, saved: logins.credentials(host: url.host ?? ""))
+                }
+            }
+            remoteHTTP = http
+            networkResources = resources
+            // the resources are read, and refreshing ones start, once the store can take files
+            let scanned = overlays.onScanned
+            overlays.onScanned = {
+                scanned?()
+                resources.getResources()
+            }
         } catch {
             NSLog("macTAK: no file overlays: \(error)")
         }
@@ -193,7 +222,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         connections = ServerConnections(settings: settings, identities: .login, me: me, mesh: mesh,
                                         chatStore: chatStore, mapItemStore: mapItemStore)
         connections.overlays.files = host.fileOverlays
+        connections.overlays.resources = networkResources
         importManager = ImportManager(resolvers: importResolvers, settings: settings)
+        importManager.resourcesUI = networkUI
+        let connections = connections
+        remoteHTTP?.takServer = { host in await MainActor.run { connections.connectedServerTLS(host: host) } }
+        connections.onRemoteResource = { [weak networkResources] event in networkResources?.receive(event) }
         watcher = InterfaceWatcher { mesh.refresh() }
         markers = MapMarkerSync(host: host, items: connections.items, me: me,
                                 routeEditor: connections.routeEditor, units: units)
@@ -205,6 +239,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                              pointActions: pointActions, routeActions: routeActions,
                                              icon: { [markers] uid in markers.icons[uid] })
         super.init()
+        let overlayManager = overlayManager, importManager = importManager, networkUI = networkUI
+        overlayManager.showImportManager = { importManager.showDialog() }
+        overlayManager.editResource = { r in networkUI.editResource(r, kind: r.isKML ? .kml : .other, forceUpdate: false) }
+        networkUI.openList = { overlayManager.openNetworkResources() }
+        notices.openNetworkResources = { overlayManager.openNetworkResources() }
         let editor = pointEditor, markers = markers, tools = tools
         let pointActions = pointActions, routeEditor = routeEditor, routeActions = routeActions
         // a running tool takes the click; else a click on a marker or a route shows it, on the map closes it
@@ -324,6 +363,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             markers.stop()
             watcher.stop()
             await connections.stop()
+            // ImportManagerMapOverlay.onShutDown: content removed on exit, while the store is open
+            networkResources?.onShutDown()
             host.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }

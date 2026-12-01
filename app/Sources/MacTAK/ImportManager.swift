@@ -2,9 +2,10 @@
 // importfiles/ui/ImportManagerView), reached from File › Import… as 5.5's
 // Import tool is from its tool menu:
 //
-// - "Select Import Type": Local File and Choose App…. 5.5 offers Gallery
-//   (G4.7b, with the JPEG resolver), KML Link and HTTP URL (G4.1d) between
-//   them;
+// - "Select Import Type": Local File, KML Link, HTTP URL and Choose App….
+//   5.5 offers Gallery between Local SD and KML Link (G4.7b, with the JPEG
+//   resolver). KML Link and HTTP URL open the add dialog for a KML network
+//   link or a remote file (AddEditResource, G4.1d);
 // - Local File is 5.5's Local SD (ImportManagerFileBrowser), renamed for a
 //   Mac, where there is no SD card (owner, 2026-11-30): "Select Files to
 //   Import", files and folders, several at once, those with 5.5's import
@@ -41,6 +42,8 @@ final class ImportManager: ObservableObject {
 
     private let resolvers: ImportResolvers?
     private let settings: UserDefaults
+    /// The add dialog for KML Link and HTTP URL (G4.1d).
+    weak var resourcesUI: NetworkResourcesUI?
 
     /// ImportFilesTask's static extension list, less the video and imagery
     /// suffixes 5.5 adds from its video and imagery types (G4.7).
@@ -58,12 +61,12 @@ final class ImportManager: ObservableObject {
     func showDialog() {
         let alert = NSAlert()
         alert.messageText = "Select Import Type"
-        alert.addButton(withTitle: "Local File")
-        alert.addButton(withTitle: "Choose App…")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: importLocalFile()
-        case .alertSecondButtonReturn: chooseApp()
+        for title in ["Local File", "KML Link", "HTTP URL", "Choose App…", "Cancel"] { alert.addButton(withTitle: title) }
+        switch alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue {
+        case 0: importLocalFile()
+        case 1: resourcesUI?.editResource(nil, kind: .kml, forceUpdate: false)
+        case 2: resourcesUI?.editResource(nil, kind: .other, forceUpdate: false)
+        case 3: chooseApp()
         default: break
         }
     }

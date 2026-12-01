@@ -1006,7 +1006,12 @@ catalog of their own, `Databases/GeoPackageImports.sqlite`.
 
 - `GeoPackageImportResolver`, registered at run time
   (`addImporterClass`), so it sorts after the TXT resolvers and before
-  KMZ.
+  KMZ. As 5.5's `addImporterClass` does, that registers its extension
+  with the file browser's list (`ImportFilesTask.registerExtension`;
+  `ImportResolvers.supportedExtensions`), and `removeImporterClass`
+  unregisters it. 5.5's imagery types don't name `gpkg`, so that is how
+  a `.gpkg` can be picked in Local File. The owner's hand check found it
+  greyed out before this.
 - `GeoPackageImporter` is the importer for `GeoPackage`,
   `application/octet-stream`. It posts the notices, lists the files and
   passes the eye and delete through.
@@ -1070,9 +1075,15 @@ not the engine's `IOProvider`.
   Deleted, it goes, and the next launch has nothing. A quoted table name
   fails to import. The check must fail after the delete and with nothing
   imported.
-- `GeoPackageTests` (13): the resolver's match, the read-only probe, the
+- `GeoPackageTests` (13 at first): the resolver's match, the read-only probe, the
   sort and its listeners, its place among the sorters, the notices for
   each result, zoom and hide, the lists, the eye, delete, the chain from
   `ImportFileTask` to the engine, and `FileOverlays.goTo` reaching the
   handler. `OverlayTreeTests` (2) cover the "Geopackage" parent and its
   lists. `OverlayManagerTests` (1) covers the eye and delete on them.
+  `GeoPackageTests` grew to 14 with the extension's registration.
+- Owner hand check PASSED (2026-12-01), on a two-table GeoPackage in San
+  Francisco: import and its notices, the Geopackage list and its rows
+  (no Go To), the eye on a table and on the file, "Skipped Duplicate
+  Import", a relaunch, and Multi-Select delete (a row: nothing; the
+  file's list: off the map and the disk).

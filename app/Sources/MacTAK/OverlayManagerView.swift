@@ -498,6 +498,8 @@ struct OverlayIconView: View {
     let color: UInt32?
     /// Watched: an asset can be read once the map runs.
     @ObservedObject var host: EngineHost
+    /// Watched: an icon over the web arrives later.
+    @ObservedObject private var icons = IconCache.shared
 
     /// The drawables 5.5 uses here, and the symbols that stand for them.
     static let drawableSymbols = [
@@ -513,7 +515,7 @@ struct OverlayIconView: View {
                 let name = String(uri.dropFirst(OverlayTree.drawablePrefix.count))
                 Image(systemName: Self.drawableSymbols[name] ?? "questionmark.square.dashed")
                     .foregroundStyle(tint ?? .primary)
-            } else if let image = IconCache.shared.image(uri, host: host) {
+            } else if let image = icons.image(uri, host: host) {
                 Image(nsImage: image).resizable().interpolation(.high).colorMultiply(tint ?? .white)
             } else {
                 Color.clear
@@ -531,9 +533,13 @@ struct OverlayIconView: View {
 
 /// Icons read once.
 @MainActor
-final class IconCache {
+final class IconCache: ObservableObject {
     static let shared = IconCache()
     private var images: [String: NSImage?] = [:]
+    /// Icons over the web still loading.
+    private var loading: Set<String> = []
+    /// Bumped as one of them arrives, for the rows to ask again.
+    @Published private(set) var arrivals = 0
 
     func image(_ uri: String, host: EngineHost) -> NSImage? {
         if let known = images[uri] { return known }
@@ -545,6 +551,15 @@ final class IconCache {
             // getUriBitmap's zip scheme, through the bitmap loader (a KMZ's own icons)
             bytes = host.zipEntry(uri)
             if bytes == nil, host.state != .running { return nil }   // not cached: ask again once the map runs
+        } else if uri.hasPrefix("http://") || uri.hasPrefix("https://") {
+            // setIcon's http case: through the map's bitmap loader, in the
+            // background, tried once; nothing shows while it loads
+            guard host.state == .running else { return nil }   // ask again once the map runs
+            bytes = host.remoteIcon(uri)
+            if bytes?.isEmpty == true {
+                awaitArrival(uri, host: host)
+                return nil
+            }
         } else if uri.hasPrefix("/") || uri.hasPrefix("file:") {
             // getUriBitmap's last resort: a file
             let path = uri.hasPrefix("file:") ? URL(string: uri)?.path : uri
@@ -558,6 +573,19 @@ final class IconCache {
         let image = bytes.flatMap { NSImage(data: Data($0)) }
         images[uri] = image
         return image
+    }
+
+    /// Asks after `uri` until it is no longer loading, then has the rows ask
+    /// again.
+    private func awaitArrival(_ uri: String, host: EngineHost) {
+        guard loading.insert(uri).inserted else { return }
+        Task { @MainActor in
+            while host.remoteIcon(uri)?.isEmpty == true {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            loading.remove(uri)
+            arrivals += 1
+        }
     }
 }
 

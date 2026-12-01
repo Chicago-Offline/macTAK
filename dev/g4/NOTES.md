@@ -1129,8 +1129,13 @@ the kernel's `Utils.isFeatureVisible`, and the click in
   `findGeoPackageFeatures`. `setOverlayVisible` and `setGeoPackageVisible`
   take a trail (`String[]`) instead of a root folder.
 - `EngineBridge.zipEntry`: a `zip://` icon's bytes, for the rows' icons.
-- `RenderSmoke`: `--print-tree` (with each feature's icon, and a zip icon's
-  size), `--find-features`, `--hide-feature`, `--delete-feature`.
+- `RemoteIcons` (`EngineBridge.remoteIcon`): an `http(s)://` icon, as 5.5's
+  `ATAKUtilities.setIcon` loads one for a row, and the URL icon cache
+  `Databases/iconcache.sqlite` (`GLMapComponent.initializeIconCacheDB`),
+  seeded from 5.5's `dbs/iconcache.sqlite` asset, now in
+  `dev/g2/render/resources/assets/dbs`.
+- `RenderSmoke`: `--print-tree` (with each feature's icon, and a zip or
+  http icon's size), `--find-features`, `--hide-feature`, `--delete-feature`.
 
 **The app** (`MacTAKCot`, `MacTAKComms`, `MacTAK`):
 
@@ -1146,7 +1151,8 @@ the kernel's `Utils.isFeatureVisible`, and the click in
 - The Overlay Manager: a row opens in place (5.5 pushes it). A feature
   row shows its position, range, bearing and altitude (`adaptLocationItem`).
   A click goes to it, selects it and shows it if hidden; in Multi-Select it
-  only goes to it. `IconCache` reads an icon from a file too.
+  only goes to it. `IconCache` reads an icon from a file too, and asks
+  after one loading over the web until it arrives.
 
 **As 5.5, quirks included:**
 
@@ -1178,10 +1184,18 @@ row's features in windows of 100 as the list scrolls (up to 500 kept);
 macTAK reads them all when the row opens, and again on each refresh while
 it is open. A KMZ's own icon (`zip://KMZ!/ENTRY`) is read by the engine
 (`EngineBridge.zipEntry`) as 5.5's `ZipBitmapLoaderSpi` reads it: the
-path split at its `!`, the entry after `!/`, local files only. An icon 5.5
-loads over HTTP through its bitmap loader shows nothing here yet: whether
-the rows may fetch it (#167's rule) is left for c2, whose details show the
-same icons. Asset, base64 and file icons show.
+path split at its `!`, the entry after `!/`, local files only. An icon over
+the web goes through the map's own bitmap loader, as 5.5's `setIcon` sends
+it (`bitmapLoaderLoadIcon`): the URL icon cache first, then a fetch with
+"User-Agent: TAK", a 500 ms connect and a 5 s read timeout, and an icon
+under 128x128 kept in the cache. As in 5.5, it loads on three threads,
+shows nothing while it loads, and is tried once a session; a failed one
+stays blank until a relaunch. The cache is 5.5's file, seeded with 5.5's
+100 Google Earth icons (`maps.google.com/mapfiles/kml/...`), so those show
+offline; the map's own icons share it. HTTPS certificates are checked (the
+JVM's default), as G4.1d's remote import checks them. One difference: 5.5
+loads a loaded icon again through the loader on each bind; macTAK keeps
+its bytes. Asset, base64 and file icons show too.
 
 **Gate:**
 
@@ -1192,7 +1206,12 @@ same icons. Asset, base64 and file icons show.
   path's delete takes its pixels and it stays gone after a relaunch. The
   hidden check fails when another feature is hidden, the deleted check
   when the name isn't in the store. A KMZ's own icon reads as a 16x16
-  image for its row, and an entry the KMZ doesn't hold doesn't.
+  image for its row, and an entry the KMZ doesn't hold doesn't. An icon
+  on a loopback server loads (16x16), fetched with "User-Agent: TAK", and
+  after a relaunch with the server gone it still loads, from the cache; a
+  URL the server doesn't have is unreadable; Google Earth's
+  `paddle/blu-blank.png` loads at the seed's 32x32 (Google's own is
+  64x64), so it came from the seed, not the network.
 - `OverlayTreeTests` (+5): an open row's order and nodes, a feature with
   no icon, the search asking each File Overlays list, distance from a
   feature's centre, a feature's centre. `FeatureRowsTests` (6): only open

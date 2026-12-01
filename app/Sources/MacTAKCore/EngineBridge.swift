@@ -64,7 +64,7 @@ public final class EngineBridge {
     private let midSymbolPng, midCanRenderSymbol: jmethodID
     private let midPutMarker, midRemoveMarker, midMarkersReady, midSelfIconUri: jmethodID
     private let midPutLine, midGroundAt, midMarkerAt, midAltitudeSource: jmethodID
-    private let midViewState, midAsset, midGoTo, midZipEntry: jmethodID
+    private let midViewState, midAsset, midGoTo, midZipEntry, midRemoteIcon: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
     private let midOgrDriverName: jmethodID
@@ -105,6 +105,7 @@ public final class EngineBridge {
         midViewState = try jni.staticMethod(cls, "viewState", "()[D")
         midAsset = try jni.staticMethod(cls, "asset", "(Ljava/lang/String;)[B")
         midZipEntry = try jni.staticMethod(cls, "zipEntry", "(Ljava/lang/String;)[B")
+        midRemoteIcon = try jni.staticMethod(cls, "remoteIcon", "(Ljava/lang/String;)[B")
         midGoTo = try jni.staticMethod(cls, "goTo", "([DDZZ)V")
         midAddOverlay = try jni.staticMethod(cls, "addOverlay", "(Ljava/lang/String;Ljava/lang/String;)V")
         midRemoveOverlay = try jni.staticMethod(cls, "removeOverlay", "(Ljava/lang/String;)V")
@@ -339,6 +340,20 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 1)
             a[0].l = js
             return try jni.callStaticBytes(cls, midZipEntry, a)
+        }
+    }
+
+    /// An http(s) icon's PNG bytes, as 5.5's `ATAKUtilities.setIcon` loads
+    /// one for a list row (G4.2c1), without waiting: the bytes once loaded,
+    /// empty while it loads (the first ask starts it), nil when it can't be
+    /// loaded (tried once a session).
+    public func remoteIcon(_ uri: String) -> [UInt8]? {
+        call {
+            let js = try jni.newString(uri)
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = js
+            return try jni.callStaticBytes(cls, midRemoteIcon, a)
         }
     }
 

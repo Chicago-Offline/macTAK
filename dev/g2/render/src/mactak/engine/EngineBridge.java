@@ -111,6 +111,14 @@ public final class EngineBridge {
     /** An asset's bytes ("icons/x.png" for asset://icons/x.png), or null (G3.11b: the Overlay Manager's icons). */
     public static byte[] asset(String path) { return WindowApp.asset(path); }
 
+    /**
+     * An http(s) icon's PNG bytes, as 5.5's {@code ATAKUtilities.setIcon}
+     * loads one for a list row (G4.2c1), without waiting: the bytes once
+     * loaded, an empty array while it loads (the first ask starts it), null
+     * when it can't be loaded (tried once a session).
+     */
+    public static byte[] remoteIcon(String uri) { return WindowApp.remoteIcon(uri); }
+
     /** The most of a zip entry {@link #zipEntry} reads. */
     static final int ZIP_ENTRY_LIMIT = 4 << 20;
 

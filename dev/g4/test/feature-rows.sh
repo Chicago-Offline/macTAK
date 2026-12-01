@@ -20,6 +20,10 @@
 #   after     relaunched, it stays gone, from the map and the rows
 #   kmz-icon  a KMZ's own icon is read for its row (zip://KMZ!/ENTRY);
 #             an entry the KMZ doesn't hold can't be
+#   http-icon an icon over the web loads through the map's bitmap loader
+#             (User-Agent TAK), a missing one doesn't, a Google Earth one
+#             comes from 5.5's seeded cache; relaunched with the server
+#             gone, the fetched one still loads from the cache
 #
 # Each pixel check must fail when there is nothing to see: the hidden check
 # when the feature hidden is another one, the deleted check when the name
@@ -153,6 +157,54 @@ leg kmz-icon 0 "$K/atak" --add-overlay "$K/atak/overlays/icons.kmz" --add-overla
 holds kmz-icon "icons.kmz!/files/red.png (16x16)"
 holds kmz-icon "missing.kmz!/files/gone.png (unreadable)"
 
+# icons over the web (ATAKUtilities.setIcon's http case, through the map's
+# bitmap loader): one from a loopback server, fetched with "User-Agent: TAK"
+# and kept in Databases/iconcache.sqlite, so a relaunch with the server gone
+# still has it; one the server doesn't have; and one of Google Earth's from
+# 5.5's seeded cache (32x32 there, 64x64 on Google's server), never fetched
+R="$WORK/remote"
+mkdir -p "$R/www" "$R/atak/overlays"
+cp "$K/build/files/red.png" "$R/www/red.png"
+python3 -I - "$R/www" "$R/port" "$R/hits" <<'PY' &
+import http.server, sys
+root, port_file, hits = sys.argv[1:]
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k): super().__init__(*a, directory=root, **k)
+    def do_GET(self):
+        with open(hits, "a") as f: f.write("%s %s\n" % (self.path, self.headers.get("User-Agent")))
+        super().do_GET()
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+open(port_file + ".tmp", "w").write(str(s.server_address[1])); __import__("os").rename(port_file + ".tmp", port_file)
+s.serve_forever()
+PY
+SERVER=$!
+for _ in $(seq 50); do [[ -s "$R/port" ]] && break; sleep 0.1; done
+PORT="$(cat "$R/port")"
+GE="http://maps.google.com/mapfiles/kml/paddle/blu-blank.png"
+{
+  printf '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>remote</name>'
+  i=0
+  for href in "http://127.0.0.1:$PORT/red.png" "http://127.0.0.1:$PORT/gone.png" "$GE"; do
+    i=$((i + 1))
+    printf '<Style id="s%d"><IconStyle><Icon><href>%s</href></Icon></IconStyle></Style>' "$i" "$href"
+    printf '<Placemark><name>Pin %d</name><styleUrl>#s%d</styleUrl><Point><coordinates>-122.445,37.795,0</coordinates></Point></Placemark>' "$i" "$i"
+  done
+  printf '</Document></kml>\n'
+} > "$R/atak/overlays/remote.kml"
+leg http-icon 0 "$R/atak" --add-overlay "$R/atak/overlays/remote.kml" --print-tree "$R/atak/overlays/remote.kml"
+holds http-icon "127.0.0.1:$PORT/red.png (16x16)"
+holds http-icon "127.0.0.1:$PORT/gone.png (unreadable)"
+holds http-icon "$GE (32x32)"
+if ! grep -qxF "/red.png TAK" "$R/hits"; then
+  echo "[feature-rows] FAIL: http-icon: no \"GET /red.png\" with User-Agent TAK; the server saw: $(tr '\n' ';' < "$R/hits")" >&2
+  status=1
+fi
+kill "$SERVER"
+wait "$SERVER" 2>/dev/null || true
+leg http-icon-cached 0 "$R/atak" --print-tree "$R/atak/overlays/remote.kml"
+holds http-icon-cached "127.0.0.1:$PORT/red.png (16x16)"
+
 # the checks must fail with nothing to see: another feature hidden, a name
 # that isn't in the store deleted
 B="$(atak_dir controls)"
@@ -161,6 +213,6 @@ leg hide-other 1 "$B" --add-overlay "$G" --hide-feature "Blue trail" --expect-hi
 leg delete-missing 1 "$B" --delete-feature "No such path" --expect-removed-run "$GREEN,00ff00,0,5,96"
 
 if [[ "$status" -eq 0 ]]; then
-  echo "[feature-rows] PASS: rows open onto their features, the search finds them by name, a feature's eye and delete reach the store and last a relaunch; the checks fail with nothing to see"
+  echo "[feature-rows] PASS: rows open onto their features with their icons (KMZ and web), the search finds them by name, a feature's eye and delete reach the store and last a relaunch; the checks fail with nothing to see"
 fi
 exit "$status"

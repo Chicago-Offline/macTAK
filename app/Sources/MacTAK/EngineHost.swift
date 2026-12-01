@@ -122,6 +122,14 @@ final class EngineHost: ObservableObject {
         return engine?.zipEntry(uri)
     }
 
+    /// An http(s) icon (G4.2c1), as `EngineBridge.remoteIcon` gives it:
+    /// empty while it loads; nil until the map runs, or when it can't be
+    /// loaded.
+    func remoteIcon(_ uri: String) -> [UInt8]? {
+        guard state == .running else { return nil }
+        return engine?.remoteIcon(uri)
+    }
+
     /// Where the altitude at a place comes from; nil until the map runs.
     func altitudeSource(at p: CotPoint) -> String? {
         guard state == .running else { return nil }

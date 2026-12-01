@@ -99,7 +99,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - File Overlays rows open (G4.2c1), as ATAK 5.5's Overlay Manager opens
   them: a row lists the folders below it, then its features by name (or
   by distance, under 2,000 of them), each with its style's icon in its
-  colour (a KMZ's own icons included), its position, and its range and
+  colour (a KMZ's own icons and icons over the web included, with 5.5's
+  icon cache and its seeded Google Earth icons), its position, and its range and
   bearing from you. A click on a
   feature goes to it: a point as a marker, a line or shape fitted to the
   view. A feature's eye hides it alone, and Multi-Select deletes it from

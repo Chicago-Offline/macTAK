@@ -439,6 +439,7 @@ public final class RenderSmoke {
         GeoPackages geoPackages = null;
         boolean overlaysHeld = false;
         if (atakDir != null) {
+            RemoteIcons.useCache(new File(atakDir));
             overlays = new OverlayStore(new File(atakDir));
             globe.addLayer(overlays.layer());
             // the content gate wants pixels only from a file that is shown (G4.1c)
@@ -599,7 +600,7 @@ public final class RenderSmoke {
                             + describeRoots(geoPackages.roots(Double.NaN, Double.NaN, Double.NaN, Double.NaN)));
                     overlaysAdded &= !GeoPackages.FAILURE.equals(result);
                 }
-                for (File f : treePrints) printTree(overlays, f);
+                for (File f : treePrints) printTree(ctx, overlays, f);
                 for (String terms : featureFinds)
                     System.out.println("render-smoke: found \"" + terms + "\": "
                             + names(overlays.find(null, terms, Double.NaN, Double.NaN, Double.NaN, Double.NaN)));
@@ -780,19 +781,19 @@ public final class RenderSmoke {
      * {@code --print-tree}: the file's rows, every folder opened, one line
      * each, indented by depth: "folder NAME shown|hidden CHILD/DESCENDANT"
      * or "feature NAME shown|hidden|- point|shape [icon URI [(WxH)]]", a
-     * zip:// icon with its size as the Overlay Manager reads it.
+     * zip:// or http(s):// icon with its size as the Overlay Manager reads it.
      */
-    private static void printTree(OverlayStore o, File file) {
+    private static void printTree(EglRenderContext ctx, OverlayStore o, File file) {
         final String[] r = o.roots();
         for (int i = 0; i + OverlayStore.ROOT_FIELDS <= r.length; i += OverlayStore.ROOT_FIELDS) {
             if (!file.getAbsolutePath().equals(r[i])) continue;
             System.out.println("render-smoke: tree " + file.getName() + ": folder " + r[i + 2]
                     + ("1".equals(r[i + 3]) ? " shown " : " hidden ") + r[i + 4] + "/" + r[i + 5]);
-            printTree(o, file, new String[] {r[i + 2]}, "  ");
+            printTree(ctx, o, file, new String[] {r[i + 2]}, "  ");
         }
     }
 
-    private static void printTree(OverlayStore o, File file, String[] trail, String indent) {
+    private static void printTree(EglRenderContext ctx, OverlayStore o, File file, String[] trail, String indent) {
         final String[] c = o.children(file, trail, Double.NaN, Double.NaN);
         for (int i = 0; i + FeatureSetRoots.CHILD_FIELDS <= c.length; i += FeatureSetRoots.CHILD_FIELDS) {
             if ("folder".equals(c[i])) {
@@ -800,20 +801,26 @@ public final class RenderSmoke {
                         + ("1".equals(c[i + 3]) ? " shown " : " hidden ") + c[i + 4] + "/" + c[i + 5]);
                 final String[] below = java.util.Arrays.copyOf(trail, trail.length + 1);
                 below[trail.length] = c[i + 1];
-                printTree(o, file, below, indent + "  ");
+                printTree(ctx, o, file, below, indent + "  ");
             } else {
                 System.out.println("render-smoke: tree " + file.getName() + ": " + indent + "feature " + c[i + 1]
                         + ("1".equals(c[i + 3]) ? " shown" : "0".equals(c[i + 3]) ? " hidden" : " -")
                         + ("1".equals(c[i + 6]) ? " point" : " shape")
-                        + (c[i + 4].isEmpty() ? "" : " icon " + c[i + 4] + zipIconSize(c[i + 4])));
+                        + (c[i + 4].isEmpty() ? "" : " icon " + c[i + 4] + iconSize(ctx, c[i + 4])));
             }
         }
     }
 
-    /** For a zip:// icon, what EngineBridge.zipEntry reads of it: " (WxH)", or " (unreadable)"; else "". */
-    private static String zipIconSize(String uri) {
-        if (!uri.startsWith("zip:")) return "";
-        final byte[] bytes = mactak.engine.EngineBridge.zipEntry(uri);
+    /**
+     * For a zip:// icon, what EngineBridge.zipEntry reads of it; for an
+     * http(s):// one, what RemoteIcons loads (waited for): " (WxH)", or
+     * " (unreadable)"; else "".
+     */
+    private static String iconSize(EglRenderContext ctx, String uri) {
+        final byte[] bytes;
+        if (uri.startsWith("zip:")) bytes = mactak.engine.EngineBridge.zipEntry(uri);
+        else if (RemoteIcons.isRemote(uri)) bytes = RemoteIcons.load(ctx, uri);
+        else return "";
         try {
             final java.awt.image.BufferedImage image = bytes == null ? null
                     : javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));

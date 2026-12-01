@@ -324,6 +324,13 @@ public final class WindowApp {
         }
     }
 
+    /**
+     * An http(s) icon's PNG bytes for the Overlay Manager (G4.2c1, {@link
+     * RemoteIcons#icon}): the bytes once loaded, empty while loading, null
+     * when it can't be loaded or the map isn't up.
+     */
+    public static byte[] remoteIcon(String uri) { return RemoteIcons.icon(ctx, uri); }
+
     /** Keep the camera the frame just drew with (a fresh object per call). Render thread. */
     private static void publishScene() {
         scene = view.getMapSceneModel(false, com.atakmap.map.MapRenderer3.DisplayOrigin.UpperLeft);
@@ -656,6 +663,7 @@ public final class WindowApp {
             // G4.1a: the file overlays' store, over the basemaps as 5.5's
             // VECTOR_OVERLAYS stack is; Swift adds and removes its files
             if (atakDir != null) {
+                RemoteIcons.useCache(new File(atakDir));   // GLMapComponent.initializeIconCacheDB
                 final OverlayStore o = new OverlayStore(new File(atakDir));
                 globe.addLayer(o.layer());
                 synchronized (WindowApp.class) {

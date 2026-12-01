@@ -35,6 +35,12 @@
 // file off the map, the catalog and the disk; a delete of one of its rows
 // does nothing, as in 5.5 (the row can't find its file).
 //
+// A File Overlays row opens (G4.2c) onto folders, which act as rows do,
+// and features (FeatureHierarchyListItem): a feature's eye is its own in
+// the store, where the store keeps one (not a GeoPackage's), and a delete
+// takes it out of the store (not the file), where the store deletes
+// features (not a GeoPackage).
+//
 // Network Resources (G4.1d): a row's eye is its file's overlay and its
 // sub-links', shown when any is, never partly (5.5's VisibilityMultiplexer
 // is binary); a row whose files aren't in the store has none. A delete is
@@ -105,12 +111,14 @@ public final class OverlayManager: ObservableObject {
     /// Whether the row has an eye: a resource row needs its files in the store.
     public func hasVisibility(_ node: OverlayTree.Node) -> Bool {
         if let row = node.remote { return row.visible != nil }
+        if let feature = node.feature { return feature.visible != nil }
         if node.uid == OverlayTree.networkResourcesID { return node.children?.contains(where: hasVisibility) ?? false }
         return true
     }
 
     public func visibility(of node: OverlayTree.Node) -> Visibility {
         if let row = node.file { return row.visible ? .visible : .hidden }
+        if let feature = node.feature { return feature.visible == true ? .visible : .hidden }
         if let row = node.remote { return row.visible == true ? .visible : .hidden }
         if node.fileSource != nil || node.geoPackage != nil {
             return node.children?.contains { $0.file?.visible == true } == true ? .visible : .hidden
@@ -128,6 +136,9 @@ public final class OverlayManager: ObservableObject {
     public func isVisible(_ node: OverlayTree.Node) -> Bool { visibility(of: node) != .hidden }
 
     public func setVisible(_ node: OverlayTree.Node, _ visible: Bool) {
+        if let feature = node.feature {
+            return feature.store == .overlays ? files?.setVisible(feature: feature, visible) ?? () : ()
+        }
         if let row = node.file, row.store == .geoPackage { return geoPackages?.setVisible(row, visible) ?? () }
         if let row = node.file { return files?.setVisible(row, visible) ?? () }
         if let type = node.fileSource { return files?.setVisible(type: type, visible) ?? () }
@@ -155,6 +166,8 @@ public final class OverlayManager: ObservableObject {
                 files?.delete(type: type)
             } else if let path = node.geoPackage {
                 geoPackages?.delete(path: path)
+            } else if let feature = node.feature {
+                if feature.store == .overlays { files?.delete(feature: feature) }
             } else if let row = node.file, row.store == .geoPackage {
                 geoPackages?.delete(row)
             } else if let row = node.file {

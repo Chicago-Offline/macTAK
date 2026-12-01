@@ -321,6 +321,85 @@ final class OverlayTreeTests: XCTestCase {
         XCTAssertEqual(OverlayTree.search("file", in: top).map(\.uid), [OverlayTree.fileOverlaysID])
     }
 
+    // MARK: - feature rows (G4.2c)
+
+    private func feature(_ fid: Int64, _ name: String, at lat: Double = 37.795, _ lon: Double = -122.445,
+                         icon: String? = OverlayTree.drawable("polyline")) -> FeatureRow {
+        FeatureRow(fid: fid, name: name, icon: icon, color: 0xFFFF_0000, isPoint: false,
+                   bounds: GeoBounds(south: lat - 0.001, west: lon - 0.001, north: lat + 0.001, east: lon + 0.001),
+                   visible: true, deletable: true)
+    }
+
+    /// FeatureSetHierarchyListItem.getChildAt: the folders below, then the
+    /// features, in the store's order (not sorted again).
+    func testAnOpenRowListsItsFoldersThenItsFeaturesInTheStoresOrder() throws {
+        var row = fileRow("/o/a.kml", "doc", child: 3, descendant: 5)
+        let inner = row.child("inner", visible: false, childCount: 2, descendantCount: 2)
+        row.children = [.folder(inner), .feature(feature(9, "zulu")), .feature(feature(4, "Alpha"))]
+        let top = OverlayTree.build([], files: [FileOverlayList(type: "kml", title: "KML", icon: "asset://icons/kml.png",
+                                                                rows: [row])])
+        let doc = try XCTUnwrap(node(["File Overlays", "KML", "doc"], in: top))
+        XCTAssertEqual(doc.children?.map(\.title), ["inner", "zulu", "Alpha"])
+        XCTAssertEqual(doc.countText, "3 Items (5 including sub-items)", "the row keeps the store's counts")
+        let folder = try XCTUnwrap(doc.children?.first)
+        XCTAssertEqual(folder.file?.trail, ["doc", "inner"])
+        XCTAssertEqual(folder.icon, OverlayTree.drawable("import_folder_icon"), "createChildSet's icon")
+        XCTAssertTrue(folder.isList, "a folder opens too")
+        XCTAssertEqual(folder.children, [], "closed: not read")
+        XCTAssertEqual(folder.countText, "2 Items")
+        let zulu = try XCTUnwrap(doc.children?[1])
+        XCTAssertEqual(zulu.uid, "9", "getUID: the feature's id")
+        XCTAssertFalse(zulu.isList)
+        XCTAssertNil(zulu.countText)
+        XCTAssertEqual(zulu.icon, OverlayTree.drawable("polyline"))
+        XCTAssertEqual(zulu.iconColor, "#FFFF0000")
+        XCTAssertEqual(zulu.feature?.fid, 9)
+        XCTAssertNotEqual(zulu.id, try XCTUnwrap(doc.children?[2]).id)
+    }
+
+    func testAFeatureWithNoIconHasNoColour() {
+        let n = OverlayTree.featureNode(feature(1, "a", icon: nil), path: "/x")
+        XCTAssertNil(n.icon)
+        XCTAssertNil(n.iconColor)
+    }
+
+    /// The File Overlays lists' finds go to the store: a source list by its
+    /// type, a GeoPackage's list by its file, each given the lowered term.
+    func testASearchAsksTheFileListsForFeatures() throws {
+        let gpkg = FileOverlayList(type: "gpkg", title: "roads.gpkg", icon: nil,
+                                   rows: [fileRow("/atak/roads.gpkg", "primary")], geoPackage: "/atak/roads.gpkg")
+        let top = OverlayTree.build([item("trail-marker", "a-h-G", title: "Trailhead")], files: files,
+                                    geoPackages: [gpkg])
+        var asked: [String] = []
+        let found = OverlayTree.search("TRAIL", in: top) { list, term in
+            asked.append((list.fileSource ?? list.geoPackage ?? "?") + ":" + term)
+            if list.fileSource == "kml" { return [self.feature(7, "Blue trail"), self.feature(3, "trail b")] }
+            if list.geoPackage != nil { return [self.feature(3, "Trail C")] }
+            return []
+        }
+        XCTAssertEqual(asked.sorted(), ["/atak/roads.gpkg:trail", "kml:trail"],
+                       "each non-empty list's find, the term lowered")
+        XCTAssertEqual(found.map(\.title), ["Blue trail", "Trail C", "Trailhead"],
+                       "one row per uid (3 twice: Geopackage's list is searched before KML's), sorted as the lists are")
+        XCTAssertEqual(found.first?.feature?.fid, 7)
+    }
+
+    func testFoundFeaturesSortByDistanceFromTheirCentres() {
+        let top = OverlayTree.build([], files: files)
+        let found = OverlayTree.search("x", in: top, sort: .distance(from: p(37.795, -122.445))) { _, _ in
+            [self.feature(1, "far", at: 37.9, -122.445), self.feature(2, "near", at: 37.796, -122.445)]
+        }
+        XCTAssertEqual(found.map(\.title), ["near", "far"])
+    }
+
+    func testAFeaturesCentreIsItsEnvelopesAtItsAltitude() {
+        var f = feature(1, "a", at: 37.795, -122.445)
+        f.altitude = 12
+        XCTAssertEqual(f.center.lat, 37.795, accuracy: 1e-9)
+        XCTAssertEqual(f.center.lon, -122.445, accuracy: 1e-9)
+        XCTAssertEqual(f.center.hae, 12)
+    }
+
     /// G4.2b: GeopackageMapComponent's "Geopackage" parent sits in File
     /// Overlays, a list per file under it.
     func testGeoPackagesSitInFileOverlaysAListPerFile() throws {

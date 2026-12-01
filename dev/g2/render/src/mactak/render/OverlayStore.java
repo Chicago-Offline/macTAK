@@ -40,6 +40,9 @@ import mactak.headless.ZippedFeatureDataSource;
  * folders as 5.5's {@code FeatureDataStoreHierarchyListItem} builds them
  * from the feature sets' names, their visibility and counts, and the
  * file's bounds ({@code SpatialDbContentResolver.addHandler}).
+ *
+ * <p>G4.2c opens the rows: a folder's folders and features, the content
+ * sources' search, and a feature's eye and delete.
  */
 public final class OverlayStore {
 
@@ -113,11 +116,11 @@ public final class OverlayStore {
             store.acquireModifyLock(true);
             try {
                 if (store.contains(file)) {
-                    hide = !rows.anyVisible(featureSetIds(file, null));
+                    hide = !rows.anyVisible(featureSetIds(file));
                     store.remove(file);
                 }
                 final boolean ok = processFile(file, hint);
-                if (ok && hide) rows.setVisible(featureSetIds(file, null), false);
+                if (ok && hide) rows.setVisible(featureSetIds(file), false);
                 return ok;
             } finally {
                 store.releaseModifyLock();
@@ -152,13 +155,44 @@ public final class OverlayStore {
     }
 
     /**
-     * Shows or hides one root folder of a file, or the whole file when
-     * {@code root} is null: 5.5's {@code FeatureSetHierarchyListItem} and
+     * Shows or hides one folder of a file, the folders {@code trail} names
+     * from its root down, or the whole file when {@code trail} is null:
+     * 5.5's {@code FeatureSetHierarchyListItem} and
      * {@code FeatureDbContentHandler.setVisible}.
      */
-    public void setVisible(File file, String root, boolean visible) {
-        rows.setVisible(featureSetIds(file, root), visible);
+    public void setVisible(File file, String[] trail, boolean visible) {
+        rows.setVisible(FeatureSetRoots.featureSetIds(roots(file), trail), visible);
     }
+
+    /**
+     * A folder's rows (G4.2c), {@link FeatureSetRoots#addChildren}: the
+     * folders below the one {@code trail} names, then its features, by
+     * distance from (lat, lon), or by name when lat is NaN. Empty when the
+     * folder is gone.
+     */
+    public String[] children(File file, String[] trail, double lat, double lon) {
+        final List<String> out = new ArrayList<>();
+        final FeatureSetRoots.Root entry = FeatureSetRoots.find(roots(file), trail);
+        if (entry != null) rows.addChildren(out, entry, lat, lon);
+        return out.toArray(new String[0]);
+    }
+
+    /**
+     * A content source's search (G4.2c): the features of its {@code type}
+     * named like {@code terms}, in the box west, south, east, north (NaN: no
+     * box); {@link FeatureSetRoots#addFound}.
+     */
+    public String[] find(String type, String terms, double west, double south, double east, double north) {
+        final List<String> out = new ArrayList<>();
+        rows.addFound(out, type, terms, FeatureSetRoots.box(west, south, east, north));
+        return out.toArray(new String[0]);
+    }
+
+    /** A feature row's eye (G4.2c): {@code FeatureHierarchyListItem.setVisible}. */
+    public void setFeatureVisible(long fid, boolean visible) { rows.setFeatureVisible(fid, visible); }
+
+    /** A feature row's delete (G4.2c): {@code FeatureHierarchyListItem.delete}. */
+    public void deleteFeature(long fid) { rows.deleteFeature(fid); }
 
     /**
      * Every file in the store and its first feature set's type ("kml",
@@ -202,9 +236,9 @@ public final class OverlayStore {
         return FeatureSetRoots.roots(store.queryFeatureSets(file));
     }
 
-    /** The feature sets of a file, or of one root folder of it. */
-    private Set<Long> featureSetIds(File file, String root) {
-        return FeatureSetRoots.featureSetIds(roots(file), root);
+    /** Every feature set of a file. */
+    private Set<Long> featureSetIds(File file) {
+        return FeatureSetRoots.featureSetIds(roots(file), (String[]) null);
     }
 
     /**
@@ -214,7 +248,7 @@ public final class OverlayStore {
      */
     private String bounds(File file) {
         final Envelope.Builder b = new Envelope.Builder();
-        final Set<Long> ids = featureSetIds(file, null);
+        final Set<Long> ids = featureSetIds(file);
         if (ids.isEmpty()) return "";
         final FeatureDataStore2.FeatureQueryParameters params = new FeatureDataStore2.FeatureQueryParameters();
         params.featureSetFilter = new FeatureDataStore2.FeatureSetQueryParameters();

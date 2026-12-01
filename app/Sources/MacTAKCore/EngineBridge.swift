@@ -70,6 +70,8 @@ public final class EngineBridge {
     private let midOgrDriverName: jmethodID
     private let midImportGeoPackage, midDeleteGeoPackage, midSetGeoPackageVisible: jmethodID
     private let midGeoPackageResults, midGeoPackageRoots, midGeoPackageBounds: jmethodID
+    private let midOverlayChildren, midFindOverlayFeatures, midSetOverlayFeatureVisible: jmethodID
+    private let midDeleteOverlayFeature, midGeoPackageChildren, midFindGeoPackageFeatures: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -107,17 +109,28 @@ public final class EngineBridge {
         midRemoveOverlay = try jni.staticMethod(cls, "removeOverlay", "(Ljava/lang/String;)V")
         midOverlays = try jni.staticMethod(cls, "overlays", "()[Ljava/lang/String;")
         midImportOverlay = try jni.staticMethod(cls, "importOverlay", "(Ljava/lang/String;Ljava/lang/String;Z)V")
-        midSetOverlayVisible = try jni.staticMethod(cls, "setOverlayVisible", "(Ljava/lang/String;Ljava/lang/String;Z)V")
+        midSetOverlayVisible = try jni.staticMethod(cls, "setOverlayVisible",
+                                                    "(Ljava/lang/String;[Ljava/lang/String;Z)V")
         midOverlayResults = try jni.staticMethod(cls, "overlayResults", "()[Ljava/lang/String;")
         midOverlayRoots = try jni.staticMethod(cls, "overlayRoots", "(DDDD)[Ljava/lang/String;")
         midOgrDriverName = try jni.staticMethod(cls, "ogrDriverName", "(Ljava/lang/String;)Ljava/lang/String;")
         midImportGeoPackage = try jni.staticMethod(cls, "importGeoPackage", "(Ljava/lang/String;Z)V")
         midDeleteGeoPackage = try jni.staticMethod(cls, "deleteGeoPackage", "(Ljava/lang/String;)V")
         midSetGeoPackageVisible = try jni.staticMethod(cls, "setGeoPackageVisible",
-                                                       "(Ljava/lang/String;Ljava/lang/String;Z)V")
+                                                       "(Ljava/lang/String;[Ljava/lang/String;Z)V")
         midGeoPackageResults = try jni.staticMethod(cls, "geoPackageResults", "()[Ljava/lang/String;")
         midGeoPackageRoots = try jni.staticMethod(cls, "geoPackageRoots", "(DDDD)[Ljava/lang/String;")
         midGeoPackageBounds = try jni.staticMethod(cls, "geoPackageBounds", "(Ljava/lang/String;)Ljava/lang/String;")
+        midOverlayChildren = try jni.staticMethod(cls, "overlayChildren",
+                                                  "(Ljava/lang/String;[Ljava/lang/String;DD)[Ljava/lang/String;")
+        midFindOverlayFeatures = try jni.staticMethod(cls, "findOverlayFeatures",
+                                                      "(Ljava/lang/String;Ljava/lang/String;DDDD)[Ljava/lang/String;")
+        midSetOverlayFeatureVisible = try jni.staticMethod(cls, "setOverlayFeatureVisible", "(JZ)V")
+        midDeleteOverlayFeature = try jni.staticMethod(cls, "deleteOverlayFeature", "(J)V")
+        midGeoPackageChildren = try jni.staticMethod(cls, "geoPackageChildren",
+                                                     "(Ljava/lang/String;[Ljava/lang/String;DD)[Ljava/lang/String;")
+        midFindGeoPackageFeatures = try jni.staticMethod(cls, "findGeoPackageFeatures",
+                                                         "(Ljava/lang/String;Ljava/lang/String;DDDD)[Ljava/lang/String;")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -390,18 +403,91 @@ public final class EngineBridge {
         }
     }
 
-    /// Show or hide a file's root folder, or the whole file with no
-    /// folder (G4.1c: the File Overlays eye).
-    public func setOverlayVisible(path: String, root: String?, visible: Bool) {
+    /// Show or hide a file's folder, `trail` its folders from the root
+    /// down, or the whole file with no trail (G4.1c, G4.2c: the File
+    /// Overlays eye).
+    public func setOverlayVisible(path: String, trail: [String]?, visible: Bool) {
+        setVisible(midSetOverlayVisible, path: path, trail: trail, visible: visible)
+    }
+
+    private func setVisible(_ mid: jmethodID, path: String, trail: [String]?, visible: Bool) {
         call {
             let jp = try jni.newString(path)
             defer { jni.deleteLocalRef(jp) }
-            let jr = try root.map { try jni.newString($0) }
-            defer { if let jr { jni.deleteLocalRef(jr) } }
+            let jt = try trail.map { try jni.newStringArray($0) }
+            defer { if let jt { jni.deleteLocalRef(jt) } }
             var a = [jvalue](repeating: jvalue(), count: 3)
-            a[0].l = jp; a[1].l = jr; a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
-            try jni.callStaticVoid(cls, midSetOverlayVisible, a)
+            a[0].l = jp; a[1].l = jt; a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
+            try jni.callStaticVoid(cls, mid, a)
         }
+    }
+
+    /// A folder's rows (G4.2c), 13 fields each (EngineBridge.overlayChildren):
+    /// its folders, then its features, by distance from `from`, or by name
+    /// with none. Nil until the store opens.
+    public func overlayChildren(path: String, trail: [String], from: (lat: Double, lon: Double)?) -> [String]? {
+        children(midOverlayChildren, path: path, trail: trail, from: from)
+    }
+
+    /// A GeoPackage folder's rows (G4.2c), as overlayChildren's.
+    public func geoPackageChildren(path: String, trail: [String], from: (lat: Double, lon: Double)?) -> [String]? {
+        children(midGeoPackageChildren, path: path, trail: trail, from: from)
+    }
+
+    private func children(_ mid: jmethodID, path: String, trail: [String],
+                          from: (lat: Double, lon: Double)?) -> [String]? {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jt = try jni.newStringArray(trail)
+            defer { jni.deleteLocalRef(jt) }
+            var a = [jvalue](repeating: jvalue(), count: 4)
+            a[0].l = jp; a[1].l = jt; a[2].d = from?.lat ?? .nan; a[3].d = from?.lon ?? .nan
+            return try jni.callStaticStrings(cls, mid, a)
+        }
+    }
+
+    /// A content source's search (G4.2c): its features named like `terms`,
+    /// in the field of view `box` (nil: none), as overlayChildren's feature
+    /// rows. Nil until the store opens.
+    public func findOverlayFeatures(type: String, terms: String,
+                                    box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
+        find(midFindOverlayFeatures, key: type, terms: terms, box: box)
+    }
+
+    /// A GeoPackage list's search (G4.2c), as findOverlayFeatures'.
+    public func findGeoPackageFeatures(path: String, terms: String,
+                                       box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
+        find(midFindGeoPackageFeatures, key: path, terms: terms, box: box)
+    }
+
+    private func find(_ mid: jmethodID, key: String, terms: String,
+                      box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
+        call {
+            let jk = try jni.newString(key)
+            defer { jni.deleteLocalRef(jk) }
+            let jt = try jni.newString(terms)
+            defer { jni.deleteLocalRef(jt) }
+            var a = [jvalue](repeating: jvalue(), count: 6)
+            a[0].l = jk; a[1].l = jt
+            a[2].d = box?.west ?? .nan; a[3].d = box?.south ?? .nan
+            a[4].d = box?.east ?? .nan; a[5].d = box?.north ?? .nan
+            return try jni.callStaticStrings(cls, mid, a)
+        }
+    }
+
+    /// A feature row's eye in the file overlays' store (G4.2c).
+    public func setOverlayFeatureVisible(fid: Int64, visible: Bool) {
+        var a = [jvalue](repeating: jvalue(), count: 2)
+        a[0].j = jlong(fid); a[1].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
+        call { try jni.callStaticVoid(cls, midSetOverlayFeatureVisible, a) }
+    }
+
+    /// A feature row's delete in the file overlays' store (G4.2c).
+    public func deleteOverlayFeature(fid: Int64) {
+        var a = [jvalue](repeating: jvalue(), count: 1)
+        a[0].j = jlong(fid)
+        call { try jni.callStaticVoid(cls, midDeleteOverlayFeature, a) }
     }
 
     /// What the overlay worker has done since the last call (G4.1c):
@@ -459,18 +545,10 @@ public final class EngineBridge {
         }
     }
 
-    /// Show or hide a GeoPackage's root folder, or the whole file with no
-    /// folder (G4.2b: the File Overlays eye).
-    public func setGeoPackageVisible(path: String, root: String?, visible: Bool) {
-        call {
-            let jp = try jni.newString(path)
-            defer { jni.deleteLocalRef(jp) }
-            let jr = try root.map { try jni.newString($0) }
-            defer { if let jr { jni.deleteLocalRef(jr) } }
-            var a = [jvalue](repeating: jvalue(), count: 3)
-            a[0].l = jp; a[1].l = jr; a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
-            try jni.callStaticVoid(cls, midSetGeoPackageVisible, a)
-        }
+    /// Show or hide a GeoPackage's folder, `trail` its folders from the
+    /// root down, or the whole file with no trail (G4.2b, G4.2c).
+    public func setGeoPackageVisible(path: String, trail: [String]?, visible: Bool) {
+        setVisible(midSetGeoPackageVisible, path: path, trail: trail, visible: visible)
     }
 
     /// The GeoPackage imports done since the last call (G4.2b): the file,

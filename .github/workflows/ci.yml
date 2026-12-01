@@ -532,6 +532,15 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/geopackage.sh dev/g2/build/geopackage
 
+      - name: Open File Overlays rows onto their features (dev/g4/test/feature-rows.sh)
+        # G4.2c1's gate: a KML's rows open onto their features in 5.5's
+        # order, the lists' search finds features by name (a prefix for one
+        # letter), and a feature's eye and delete reach the store and last a
+        # relaunch. The hidden check must fail when another feature is hidden,
+        # the deleted check when the name isn't in the store
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/feature-rows.sh dev/g2/build/feature-rows
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →
@@ -633,6 +642,7 @@ jobs:
             dev/g2/build/render-overlay-store.png
             dev/g2/build/ogr-families/
             dev/g2/build/geopackage/
+            dev/g2/build/feature-rows/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

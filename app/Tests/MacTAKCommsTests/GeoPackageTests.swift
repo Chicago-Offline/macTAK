@@ -216,7 +216,7 @@ final class GeoPackageTests: XCTestCase {
                                  descendantCount: 1, bounds: nil, store: .geoPackage)
         importer.setVisible(row, false)
         importer.setVisible(path: "/atak/a.gpkg", true)
-        XCTAssertEqual(engine.visibility.map(\.root), ["line", nil])
+        XCTAssertEqual(engine.visibility.map(\.trail), [["line"], nil])
         XCTAssertEqual(engine.visibility.map(\.visible), [false, true])
     }
 
@@ -272,7 +272,9 @@ final class GeoPackageTests: XCTestCase {
 final class FakeGeoPackageEngine: GeoPackageEngine {
     var imported: [(path: String, hide: Bool)] = []
     var deleted: [String] = []
-    var visibility: [(path: String, root: String?, visible: Bool)] = []
+    var visibility: [(path: String, trail: [String]?, visible: Bool)] = []
+    var children: [String: [String]] = [:]
+    var found: [String] = []
     /// What geoPackageResults hands out next.
     var results: [(path: String, result: String)] = []
     /// GeoPackages.roots' rows, eight fields each.
@@ -281,7 +283,18 @@ final class FakeGeoPackageEngine: GeoPackageEngine {
 
     func importGeoPackage(path: String, hide: Bool) { imported.append((path, hide)) }
     func deleteGeoPackage(path: String) { deleted.append(path) }
-    func setGeoPackageVisible(path: String, root: String?, visible: Bool) { visibility.append((path, root, visible)) }
+    func setGeoPackageVisible(path: String, trail: [String]?, visible: Bool) {
+        visibility.append((path, trail, visible))
+    }
+
+    func geoPackageChildren(path: String, trail: [String], from: (lat: Double, lon: Double)?) -> [String]? {
+        children[path + "#" + trail.joined(separator: "/")] ?? []
+    }
+
+    func findGeoPackageFeatures(path: String, terms: String,
+                                box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
+        found
+    }
 
     func geoPackageResults() -> [(path: String, result: String)] {
         defer { results = [] }

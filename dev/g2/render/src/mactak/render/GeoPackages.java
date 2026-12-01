@@ -218,18 +218,46 @@ public final class GeoPackages {
     }
 
     /**
-     * Shows or hides one root folder of a file's layer, or the whole file
-     * when {@code root} is null (the File Overlays eye;
+     * Shows or hides one folder of a file's layer, the folders
+     * {@code trail} names from its root down, or the whole file when
+     * {@code trail} is null (the File Overlays eye;
      * {@code FeatureDbContentHandler.setVisible} for the whole file).
      */
-    public synchronized void setVisible(File file, String root, boolean visible) {
+    public synchronized void setVisible(File file, String[] trail, boolean visible) {
         final GeoPackageFeatureDataStore2 store = storeOf(file);
-        if (store != null) setVisible(store, root, visible);
+        if (store != null) setVisible(store, trail, visible);
     }
 
-    private static void setVisible(FeatureDataStore2 store, String root, boolean visible) {
+    private static void setVisible(FeatureDataStore2 store, String[] trail, boolean visible) {
         final FeatureSetRoots rows = new FeatureSetRoots(store);
-        rows.setVisible(FeatureSetRoots.featureSetIds(roots(store), root), visible);
+        rows.setVisible(FeatureSetRoots.featureSetIds(roots(store), trail), visible);
+    }
+
+    /**
+     * A folder's rows (G4.2c), as {@link OverlayStore#children}: the folders
+     * below the one {@code trail} names in the file's layer, then its
+     * features. Empty when the file or the folder is gone.
+     */
+    public synchronized String[] children(File file, String[] trail, double lat, double lon) {
+        final List<String> out = new ArrayList<>();
+        final GeoPackageFeatureDataStore2 store = storeOf(file);
+        if (store == null) return new String[0];
+        final FeatureSetRoots.Root entry = FeatureSetRoots.find(roots(store), trail);
+        if (entry != null) new FeatureSetRoots(store).addChildren(out, entry, lat, lon);
+        return out.toArray(new String[0]);
+    }
+
+    /**
+     * A GeoPackage list's search (G4.2c): its features named like
+     * {@code terms}, with no type filter (GeoPackageMapOverlay's list has
+     * none), in the box (NaN: no box).
+     */
+    public synchronized String[] find(File file, String terms, double west, double south, double east, double north) {
+        final List<String> out = new ArrayList<>();
+        final GeoPackageFeatureDataStore2 store = storeOf(file);
+        if (store != null)
+            new FeatureSetRoots(store).addFound(out, null, terms, FeatureSetRoots.box(west, south, east, north));
+        return out.toArray(new String[0]);
     }
 
     /**

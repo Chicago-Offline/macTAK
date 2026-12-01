@@ -9,6 +9,12 @@
 // A GeoPackage (G4.2b) has a store of its own: one list per file
 // (GeoPackageMapOverlay), its rows that file's root folders, under the
 // "Geopackage" parent (GeoPackageImporter, MacTAKComms).
+//
+// A row opens (G4.2c) onto its children, as FeatureSetHierarchyListItem's
+// getChildAt gives them: the folders below it (rows themselves, the next
+// folder of the feature sets' names), then the features of its own feature
+// set (FeatureHierarchyListItem, a FeatureRow). The store reads a row's
+// children only while it is open.
 
 import Foundation
 
@@ -35,12 +41,16 @@ public enum FileOverlayStore: Sendable, Equatable {
     case geoPackage
 }
 
-/// One root folder of one file in the store (a FeatureSetHierarchyListItem).
+/// One folder of one file in the store (a FeatureSetHierarchyListItem): a
+/// root folder, or one below it.
 public struct FileOverlayRow: Sendable, Equatable {
     /// The file.
     public var path: String
-    /// The root folder: the first folder of its feature sets' names.
+    /// The folder's name: a root's is the first folder of its feature sets'
+    /// names.
     public var folder: String
+    /// The folders from the root down to this one (a root's is its own name).
+    public var trail: [String]
     /// Whether any of its features is shown (isVisible).
     public var visible: Bool
     /// getChildCount: its folders below and its own features.
@@ -51,12 +61,16 @@ public struct FileOverlayRow: Sendable, Equatable {
     public var bounds: GeoBounds?
     /// The store it is in.
     public var store: FileOverlayStore
+    /// Its folders, then its features, in 5.5's order; nil while it is
+    /// closed (not read).
+    public var children: [FileOverlayChild]?
 
-    public init(path: String, folder: String, visible: Bool, childCount: Int, descendantCount: Int,
-                bounds: GeoBounds?, store: FileOverlayStore = .overlays) {
-        self.path = path; self.folder = folder; self.visible = visible
+    public init(path: String, folder: String, trail: [String]? = nil, visible: Bool, childCount: Int,
+                descendantCount: Int, bounds: GeoBounds?, store: FileOverlayStore = .overlays,
+                children: [FileOverlayChild]? = nil) {
+        self.path = path; self.folder = folder; self.trail = trail ?? [folder]; self.visible = visible
         self.childCount = childCount; self.descendantCount = descendantCount; self.bounds = bounds
-        self.store = store
+        self.store = store; self.children = children
     }
 
     /// FeatureSetHierarchyListItem.getTitle: after the last '/' of the
@@ -66,8 +80,66 @@ public struct FileOverlayRow: Sendable, Equatable {
         return String(folder[slash...])
     }
 
-    /// Unique in the tree: the file and its folder.
-    public var uid: String { path + "#" + folder }
+    /// Unique in the tree: the file and its folders from the root.
+    public var uid: String { path + "#" + trail.joined(separator: "/") }
+
+    /// A folder below it, its counts as the store gives them.
+    public func child(_ folder: String, visible: Bool, childCount: Int, descendantCount: Int) -> FileOverlayRow {
+        FileOverlayRow(path: path, folder: folder, trail: trail + [folder], visible: visible, childCount: childCount,
+                       descendantCount: descendantCount, bounds: bounds, store: store)
+    }
+}
+
+/// What an open row holds.
+public enum FileOverlayChild: Sendable, Equatable {
+    /// A folder below it (createChildSet).
+    case folder(FileOverlayRow)
+    /// A feature of its own feature set.
+    case feature(FeatureRow)
+}
+
+/// One feature (FeatureHierarchyListItem): a row with no children.
+public struct FeatureRow: Sendable, Equatable {
+    /// Its id in its store.
+    public var fid: Int64
+    /// getTitle: the feature's name ("" with none).
+    public var name: String
+    /// iconUriFromStyle: the style's icon, or 5.5's generic, polyline or
+    /// shape drawable; nil for none.
+    public var icon: String?
+    /// colorFromStyle: the style's colour, opaque (ARGB).
+    public var color: UInt32
+    /// Whether the geometry is a point.
+    public var isPoint: Bool
+    /// The geometry's envelope.
+    public var bounds: GeoBounds
+    /// A point's altitude HAE (getAltitude), nil for none.
+    public var altitude: Double?
+    /// Whether it is shown; nil when its store keeps no visibility per
+    /// feature (no Visibility action: a GeoPackage's).
+    public var visible: Bool?
+    /// Whether its store deletes features (the Delete action).
+    public var deletable: Bool
+    /// The store it is in, and the GeoPackage for a GeoPackage's.
+    public var store: FileOverlayStore
+    public var geoPackage: String?
+
+    public init(fid: Int64, name: String, icon: String?, color: UInt32, isPoint: Bool, bounds: GeoBounds,
+                altitude: Double? = nil, visible: Bool? = nil, deletable: Bool = false,
+                store: FileOverlayStore = .overlays, geoPackage: String? = nil) {
+        self.fid = fid; self.name = name; self.icon = icon; self.color = color; self.isPoint = isPoint
+        self.bounds = bounds; self.altitude = altitude; self.visible = visible; self.deletable = deletable
+        self.store = store; self.geoPackage = geoPackage
+    }
+
+    /// getUID: the feature's id.
+    public var uid: String { String(fid) }
+
+    /// getPoint: the envelope's centre, at the altitude.
+    public var center: CotPoint {
+        CotPoint(lat: (bounds.north + bounds.south) / 2, lon: (bounds.west + bounds.east) / 2,
+                 hae: altitude ?? CotPoint.unknown)
+    }
 }
 
 /// One content source's list (FeatureDataStoreMapOverlay.ListItem), or one

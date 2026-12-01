@@ -96,6 +96,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- File Overlays rows open (G4.2c1), as ATAK 5.5's Overlay Manager opens
+  them: a row lists the folders below it, then its features by name (or
+  by distance, under 2,000 of them), each with its style's icon in its
+  colour, its position, and its range and bearing from you. A click on a
+  feature goes to it: a point as a marker, a line or shape fitted to the
+  view. A feature's eye hides it alone, and Multi-Select deletes it from
+  the store, not the file; both last a relaunch. A GeoPackage's features
+  have neither, as in 5.5. The search finds features by name (a single
+  letter matches the start), up to 250 per list, in view when Show All is
+  off. As in 5.5, a KML's nested folders each show as a row of their own
+  at the top, because the KML driver names a layer by its folder alone.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks

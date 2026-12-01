@@ -114,6 +114,14 @@ public final class RenderSmoke {
       + "  --delete-geopackage FILE  with --remove-overlay's check, drop FILE's layer and\n"
       + "                catalog row (GeoPackageImporter.deleteData; repeatable)\n"
       + "  --hide-geopackage FILE  with --hide-overlay's check, hide FILE's layer (repeatable)\n"
+      + "  --print-tree FILE  after the first frame's adds, print FILE's File Overlays rows opened all\n"
+      + "                the way down (G4.2c: folders, then features), one \"render-smoke: tree\" line each\n"
+      + "  --find-features TERMS  then print the store's search for TERMS (G4.2c, every type;\n"
+      + "                \"render-smoke: found\" and the names, in order; repeatable)\n"
+      + "  --hide-feature NAME  with --hide-overlay's check, hide the feature named NAME (G4.2c,\n"
+      + "                a feature row's eye; repeatable)\n"
+      + "  --delete-feature NAME  with --remove-overlay's check, delete the feature named NAME from\n"
+      + "                the store (G4.2c; repeatable)\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -194,6 +202,10 @@ public final class RenderSmoke {
         final java.util.List<File> geoPackageImports = new java.util.ArrayList<>();
         final java.util.List<File> geoPackageDeletes = new java.util.ArrayList<>();
         final java.util.List<File> geoPackageHides = new java.util.ArrayList<>();
+        final java.util.List<File> treePrints = new java.util.ArrayList<>();
+        final java.util.List<String> featureFinds = new java.util.ArrayList<>();
+        final java.util.List<String> featureHides = new java.util.ArrayList<>();
+        final java.util.List<String> featureDeletes = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -239,6 +251,10 @@ public final class RenderSmoke {
                     case "--import-geopackage": geoPackageImports.add(new File(args[++i])); break;
                     case "--delete-geopackage": geoPackageDeletes.add(new File(args[++i])); break;
                     case "--hide-geopackage": geoPackageHides.add(new File(args[++i])); break;
+                    case "--print-tree": treePrints.add(new File(args[++i])); break;
+                    case "--find-features": featureFinds.add(args[++i]); break;
+                    case "--hide-feature": featureHides.add(args[++i]); break;
+                    case "--delete-feature": featureDeletes.add(args[++i]); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -444,7 +460,9 @@ public final class RenderSmoke {
             for (int i = 3; i < gpkgRows.length; i += OverlayStore.ROOT_FIELDS) overlaysHeld |= "1".equals(gpkgRows[i]);
             System.out.println("render-smoke: GeoPackage rows " + describeRoots(gpkgRows));
         } else if (!overlayAdds.isEmpty() || !overlayRemoves.isEmpty() || !overlayShows.isEmpty()
-                || !geoPackageImports.isEmpty() || !geoPackageDeletes.isEmpty() || !geoPackageHides.isEmpty()) {
+                || !geoPackageImports.isEmpty() || !geoPackageDeletes.isEmpty() || !geoPackageHides.isEmpty()
+                || !treePrints.isEmpty() || !featureFinds.isEmpty() || !featureHides.isEmpty()
+                || !featureDeletes.isEmpty()) {
             System.err.println("render-smoke: --add-overlay, --remove-overlay, --hide-overlay and the"
                     + " --*-geopackage options need --atak-dir");
             System.exit(2);
@@ -581,6 +599,10 @@ public final class RenderSmoke {
                             + describeRoots(geoPackages.roots(Double.NaN, Double.NaN, Double.NaN, Double.NaN)));
                     overlaysAdded &= !GeoPackages.FAILURE.equals(result);
                 }
+                for (File f : treePrints) printTree(overlays, f);
+                for (String terms : featureFinds)
+                    System.out.println("render-smoke: found \"" + terms + "\": "
+                            + names(overlays.find(null, terms, Double.NaN, Double.NaN, Double.NaN, Double.NaN)));
             }
             int err;
             while ((err = NativeEgl.getGlError()) != 0) {
@@ -654,8 +676,14 @@ public final class RenderSmoke {
 
         // --remove-overlay: the files leave the store, and their features the map
         boolean removeHolds = true;
-        if ((!overlayRemoves.isEmpty() || !geoPackageDeletes.isEmpty()) && overlays != null) {
+        if ((!overlayRemoves.isEmpty() || !geoPackageDeletes.isEmpty() || !featureDeletes.isEmpty())
+                && overlays != null) {
             for (File f : overlayRemoves) overlays.remove(f);
+            for (String name : featureDeletes)
+                for (long fid : featureIds(overlays, name)) {
+                    overlays.deleteFeature(fid);
+                    System.out.println("render-smoke: deleted feature " + name + " (" + fid + ")");
+                }
             for (File f : geoPackageDeletes) geoPackages.deleteData(f);
             glErrors += renderFor(ctx, view, frames, settleMs);
             readOk &= NativeEgl.readPixels(px);
@@ -667,9 +695,14 @@ public final class RenderSmoke {
 
         // --hide-overlay / --show-overlay: the File Overlays eye, kept in the store
         boolean overlayHideHolds = true;
-        if ((!overlayShows.isEmpty() || !geoPackageHides.isEmpty()) && overlays != null) {
+        if ((!overlayShows.isEmpty() || !geoPackageHides.isEmpty() || !featureHides.isEmpty()) && overlays != null) {
             for (java.util.Map.Entry<File, Boolean> e : overlayShows.entrySet())
                 overlays.setVisible(e.getKey(), null, e.getValue());
+            for (String name : featureHides)
+                for (long fid : featureIds(overlays, name)) {
+                    overlays.setFeatureVisible(fid, false);
+                    System.out.println("render-smoke: hid feature " + name + " (" + fid + ")");
+                }
             for (File f : geoPackageHides) geoPackages.setVisible(f, null, false);
             glErrors += renderFor(ctx, view, frames, settleMs);
             readOk &= NativeEgl.readPixels(px);
@@ -741,6 +774,55 @@ public final class RenderSmoke {
         for (int i = 0; i + 1 < f.length; i += 2)
             sb.append(i == 0 ? "" : ", ").append(new File(f[i]).getName()).append(" (").append(f[i + 1]).append(')');
         return sb.toString();
+    }
+
+    /**
+     * {@code --print-tree}: the file's rows, every folder opened, one line
+     * each, indented by depth: "folder NAME shown|hidden CHILD/DESCENDANT"
+     * or "feature NAME shown|hidden|- point|shape".
+     */
+    private static void printTree(OverlayStore o, File file) {
+        final String[] r = o.roots();
+        for (int i = 0; i + OverlayStore.ROOT_FIELDS <= r.length; i += OverlayStore.ROOT_FIELDS) {
+            if (!file.getAbsolutePath().equals(r[i])) continue;
+            System.out.println("render-smoke: tree " + file.getName() + ": folder " + r[i + 2]
+                    + ("1".equals(r[i + 3]) ? " shown " : " hidden ") + r[i + 4] + "/" + r[i + 5]);
+            printTree(o, file, new String[] {r[i + 2]}, "  ");
+        }
+    }
+
+    private static void printTree(OverlayStore o, File file, String[] trail, String indent) {
+        final String[] c = o.children(file, trail, Double.NaN, Double.NaN);
+        for (int i = 0; i + FeatureSetRoots.CHILD_FIELDS <= c.length; i += FeatureSetRoots.CHILD_FIELDS) {
+            if ("folder".equals(c[i])) {
+                System.out.println("render-smoke: tree " + file.getName() + ": " + indent + "folder " + c[i + 1]
+                        + ("1".equals(c[i + 3]) ? " shown " : " hidden ") + c[i + 4] + "/" + c[i + 5]);
+                final String[] below = java.util.Arrays.copyOf(trail, trail.length + 1);
+                below[trail.length] = c[i + 1];
+                printTree(o, file, below, indent + "  ");
+            } else {
+                System.out.println("render-smoke: tree " + file.getName() + ": " + indent + "feature " + c[i + 1]
+                        + ("1".equals(c[i + 3]) ? " shown" : "0".equals(c[i + 3]) ? " hidden" : " -")
+                        + ("1".equals(c[i + 6]) ? " point" : " shape"));
+            }
+        }
+    }
+
+    /** The names of the feature rows {@code r}, in order: "a, b", or "none". */
+    private static String names(String[] r) {
+        final java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = 0; i + FeatureSetRoots.CHILD_FIELDS <= r.length; i += FeatureSetRoots.CHILD_FIELDS)
+            out.add(r[i + 1]);
+        return out.isEmpty() ? "none" : String.join(", ", out);
+    }
+
+    /** The ids of the store's features named exactly {@code name}. */
+    private static java.util.List<Long> featureIds(OverlayStore o, String name) {
+        final String[] r = o.find(null, name, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+        final java.util.List<Long> ids = new java.util.ArrayList<>();
+        for (int i = 0; i + FeatureSetRoots.CHILD_FIELDS <= r.length; i += FeatureSetRoots.CHILD_FIELDS)
+            if (name.equals(r[i + 1])) ids.add(Long.parseLong(r[i + 2]));
+        return ids;
     }
 
     /** The File Overlays rows for the log: "line.kml: Folder shown 1/3 items", or "none". */

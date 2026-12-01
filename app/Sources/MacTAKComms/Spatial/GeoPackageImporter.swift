@@ -39,8 +39,9 @@ public protocol GeoPackageEngine: AnyObject {
     func importGeoPackage(path: String, hide: Bool)
     /// GeoPackageImporter.deleteData.
     func deleteGeoPackage(path: String)
-    /// Shows or hides a file's root folder, or the whole file with no folder.
-    func setGeoPackageVisible(path: String, root: String?, visible: Bool)
+    /// Shows or hides a file's folder, `trail` its folders from the root
+    /// down, or the whole file with no trail.
+    func setGeoPackageVisible(path: String, trail: [String]?, visible: Bool)
     /// The imports done since the last call, and what each came to:
     /// "SUCCESS", "IGNORE" or "FAILURE".
     func geoPackageResults() -> [(path: String, result: String)]
@@ -50,6 +51,11 @@ public protocol GeoPackageEngine: AnyObject {
     func geoPackageRoots(box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]?
     /// A file's content handler bounds, "minX,minY,maxX,maxY"; nil with none.
     func geoPackageBounds(path: String) -> String?
+    /// GeoPackages.children (G4.2c): a folder's rows, as overlayChildren's.
+    func geoPackageChildren(path: String, trail: [String], from: (lat: Double, lon: Double)?) -> [String]?
+    /// GeoPackages.find (G4.2c): a file's features named like `terms`.
+    func findGeoPackageFeatures(path: String, terms: String,
+                                box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]?
 }
 
 @MainActor
@@ -140,8 +146,10 @@ public final class GeoPackageImporter: Importer, ObservableObject {
     // MARK: - the "Geopackage" overlay
 
     /// One list per file, in the layers' order, its rows its root folders
-    /// in the field of view `box` when one is given.
-    public func lists(in box: (west: Double, south: Double, east: Double, north: Double)? = nil) -> [FileOverlayList] {
+    /// in the field of view `box` when one is given. The rows `open` names
+    /// (by uid) hold their children (G4.2c), as FileOverlays.lists'.
+    public func lists(in box: (west: Double, south: Double, east: Double, north: Double)? = nil,
+                      open: Set<String> = [], from: CotPoint? = nil) -> [FileOverlayList] {
         guard let flat = engine?.geoPackageRoots(box: box) else { return [] }
         var lists: [FileOverlayList] = []
         for r in FileOverlays.parseRoots(flat) {
@@ -152,20 +160,35 @@ public final class GeoPackageImporter: Importer, ObservableObject {
                 lists.append(FileOverlayList(type: r.type, title: URL(fileURLWithPath: row.path).lastPathComponent,
                                              icon: OverlayTree.drawable("gpkg"), rows: [], geoPackage: row.path))
             }
-            if r.inView { lists[lists.count - 1].rows.append(row) }
+            if r.inView {
+                lists[lists.count - 1].rows.append(FeatureChildren.open(row, open: open, from: from, read: children))
+            }
         }
         return lists
     }
 
+    /// A folder's rows from its file's layer (GeoPackages.children).
+    private func children(_ row: FileOverlayRow, from: CotPoint?) -> [String] {
+        engine?.geoPackageChildren(path: row.path, trail: row.trail, from: from.map { ($0.lat, $0.lon) }) ?? []
+    }
+
+    /// FeatureDataStoreHierarchyListItem.find for a GeoPackage's list
+    /// (G4.2c): its features whose names hold `terms`, in `box` when given.
+    public func find(path: String, terms: String,
+                     box: (west: Double, south: Double, east: Double, north: Double)? = nil) -> [FeatureRow] {
+        FeatureChildren.features(engine?.findGeoPackageFeatures(path: path, terms: terms, box: box) ?? [],
+                                 store: .geoPackage, geoPackage: path)
+    }
+
     /// FeatureSetHierarchyListItem.setVisible.
     public func setVisible(_ row: FileOverlayRow, _ visible: Bool) {
-        engine?.setGeoPackageVisible(path: row.path, root: row.folder, visible: visible)
+        engine?.setGeoPackageVisible(path: row.path, trail: row.trail, visible: visible)
         revision += 1
     }
 
     /// FeatureDataStoreHierarchyListItem.setVisible: the whole file.
     public func setVisible(path: String, _ visible: Bool) {
-        engine?.setGeoPackageVisible(path: path, root: nil, visible: visible)
+        engine?.setGeoPackageVisible(path: path, trail: nil, visible: visible)
         revision += 1
     }
 

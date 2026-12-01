@@ -29,8 +29,14 @@
 //   of each imported file. A row's eye shows or hides it in the store, its
 //   pan button goes to the file (FeatureSetHierarchyListItem's panButton,
 //   when the file has bounds), and Multi-Select deletes files, from the
-//   disk too. 5.5 opens a row onto its folders and features; those rows
-//   come with feature details (G4.2c), so a click does nothing yet.
+//   disk too. A row opens (G4.2c, where 5.5 pushes it) onto the folders
+//   below it, rows of their own, and then its features
+//   (FeatureHierarchyListItem): a feature's icon in its colour, its
+//   position, range and bearing (adaptLocationItem), its eye where the
+//   store keeps one, and a click that goes to it as to an item (a point
+//   as a marker, a shape fitted) and selects it. Multi-Select deletes a
+//   feature from the store. A search finds features by name, through
+//   each source list's find.
 //
 // - Network Resources (G4.1d): a row per remote resource, its status dot
 //   (green when its file is here, else red), its type and sub-links, an eye
@@ -74,6 +80,9 @@ final class OverlayManagerModel: ObservableObject {
     @Published var checked: Set<String> = []
     /// The lists open, by node id.
     @Published var expanded: Set<String> = []
+    /// The File Overlays rows open, by row uid: the store reads their
+    /// children (G4.2c).
+    private var openFiles: Set<String> = []
     /// The item selected (highlighted), by uid.
     @Published private(set) var selected: String?
     /// The route whose actions show.
@@ -151,12 +160,19 @@ final class OverlayManagerModel: ObservableObject {
         var filters = OverlayTree.Filters()
         if !showAll, let v = view { filters.fieldOfView = Self.fieldOfView(v) }
         if selfAuthored { filters.author = connections.uid }
-        let files = overlays.files?.lists(in: filters.fieldOfView?.box) ?? []
-        let geoPackages = overlays.geoPackages?.lists(in: filters.fieldOfView?.box) ?? []
+        let sort = treeSort(view)
+        let box = filters.fieldOfView?.box
+        let from: CotPoint? = if case .distance(let p) = sort { p } else { nil }
+        let files = overlays.files?.lists(in: box, open: openFiles, from: from) ?? []
+        let geoPackages = overlays.geoPackages?.lists(in: box, open: openFiles, from: from) ?? []
         let resources = overlays.resources?.rows() ?? []
         let tree = OverlayTree.build(overlays.items(), files: files, geoPackages: geoPackages, resources: resources,
-                                     filters: filters, sort: treeSort(view))
-        let next = search.isEmpty ? tree : OverlayTree.search(search, in: tree, sort: treeSort(view))
+                                     filters: filters, sort: sort)
+        let next = search.isEmpty ? tree : OverlayTree.search(search, in: tree, sort: sort) { [overlays] list, term in
+            if let type = list.fileSource { return overlays.files?.find(type: type, terms: term, box: box) ?? [] }
+            if let path = list.geoPackage { return overlays.geoPackages?.find(path: path, terms: term, box: box) ?? [] }
+            return []
+        }
         if next != rows { rows = next }
         if let s = selected, !Self.contains(tree, uid: s) { selected = nil }
     }
@@ -221,11 +237,17 @@ final class OverlayManagerModel: ObservableObject {
     func description(_ node: OverlayTree.Node) -> (position: String, rangeBearing: String?)? {
         if let row = node.remote { return (row.description, nil) }
         if let count = node.countText { return (count, nil) }
-        guard let item = node.item else { return nil }
-        if let route = connections.routes[item.id] {
-            return route.points.first.map { (units.position($0.point), nil) }
+        let p: CotPoint
+        if let feature = node.feature {
+            p = feature.center
+        } else {
+            guard let item = node.item else { return nil }
+            if let route = connections.routes[item.id] {
+                return route.points.first.map { (units.position($0.point), nil) }
+            }
+            guard let location = overlays.location(of: item) else { return nil }
+            p = location
         }
-        guard let p = overlays.location(of: item) else { return nil }
         guard let from = reference else { return (units.position(p), nil) }
         let rb = RangeBearing(from: from, to: p).label(units.rangeBearingStyle, magnetic: units.magnetic)
         return (units.position(p), [rb, units.altitude(p)].compactMap { $0 }.joined(separator: "   "))
@@ -247,6 +269,14 @@ final class OverlayManagerModel: ObservableObject {
     func click(_ node: OverlayTree.Node) {
         if node.isList {
             if expanded.contains(node.id) { expanded.remove(node.id) } else { expanded.insert(node.id) }
+            if let row = node.file {
+                if expanded.contains(node.id) { openFiles.insert(row.uid) } else { openFiles.remove(row.uid) }
+                refresh()
+            }
+            return
+        }
+        if let feature = node.feature {
+            click(feature, node)
             return
         }
         guard let item = node.item else { return }
@@ -273,6 +303,35 @@ final class OverlayManagerModel: ObservableObject {
         if !overlays.isVisible(node) { overlays.setVisible(node, true) }
         // what the radial and details widgets open here
         if connections.pointEditor.canEdit(item.id) { pointActions.details(item.id) }
+    }
+
+    /// HierarchyListItemClickListener on a FeatureHierarchyListItem: go to
+    /// it; out of Multi-Select, select it and show it if hidden, and a
+    /// second click unselects it.
+    private func click(_ feature: FeatureRow, _ node: OverlayTree.Node) {
+        if multiSelect {
+            goTo(feature)
+            return
+        }
+        if selected == node.uid {
+            unselect()
+            return
+        }
+        selected = node.uid
+        goTo(feature)
+        if overlays.hasVisibility(node), !overlays.isVisible(node) { overlays.setVisible(node, true) }
+    }
+
+    /// FeatureHierarchyListItem.goTo (MapTouchController.goTo on its map
+    /// item): a point is a Marker, fitted into 1/18th of the view and
+    /// focused; a line, a polygon or a collection is a shape, fitted.
+    private func goTo(_ feature: FeatureRow) {
+        if feature.isPoint {
+            let p = feature.center
+            host.goTo([p], altitude: p.validAltitude, marker: true, point: true)
+        } else {
+            host.goTo(feature.bounds.corners, altitude: nil, marker: false, point: false)
+        }
     }
 
     // MARK: - Network Resources
@@ -376,7 +435,8 @@ final class OverlayManagerModel: ObservableObject {
         var out: [OverlayTree.Node] = []
         func walk(_ nodes: [OverlayTree.Node]) {
             for n in nodes {
-                if n.item != nil || n.file != nil || n.remote != nil || n.geoPackage != nil, checked.contains(n.id),
+                if n.item != nil || n.file != nil || n.feature != nil || n.remote != nil || n.geoPackage != nil,
+                   checked.contains(n.id),
                    seen.insert(n.uid).inserted { out.append(n) }
                 walk(n.children ?? [])
             }
@@ -444,6 +504,7 @@ struct OverlayIconView: View {
         "shape": "square.on.circle", "ruler": "ruler", "ic_route": "point.topleft.down.to.point.bottomright.curvepath",
         "pairing_line_white": "line.diagonal.arrow", "ic_menu_import_file": "square.and.arrow.down.on.square",
         "importmgr_status": "circle.fill", "gpkg": "cylinder.split.1x2",
+        "import_folder_icon": "folder", "generic": "mappin", "polyline": "scribble",
     ]
 
     var body: some View {
@@ -480,6 +541,10 @@ final class IconCache {
         if uri.hasPrefix("asset://") {
             bytes = host.asset(String(uri.dropFirst("asset://".count)))
             if bytes == nil, host.state != .running { return nil }   // not cached: ask again once the map runs
+        } else if uri.hasPrefix("/") || uri.hasPrefix("file:") {
+            // getUriBitmap's last resort: a file
+            let path = uri.hasPrefix("file:") ? URL(string: uri)?.path : uri
+            bytes = path.flatMap { FileManager.default.contents(atPath: $0) }.map { [UInt8]($0) }
         } else if uri.hasPrefix("base64://") {
             let s = String(uri.dropFirst("base64://".count))
                 .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")

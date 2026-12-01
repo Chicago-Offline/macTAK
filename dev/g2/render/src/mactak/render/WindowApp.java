@@ -372,12 +372,45 @@ public final class WindowApp {
         });
     }
 
-    /** Show or hide a file's root folder, or the file when {@code root} is null (G4.1c); on the overlay worker. */
-    public static void setOverlayVisible(String path, String root, boolean visible) {
+    /**
+     * Show or hide a file's folder, {@code trail} its folders from the root
+     * down, or the file when {@code trail} is null (G4.1c, G4.2c); on the
+     * overlay worker.
+     */
+    public static void setOverlayVisible(String path, String[] trail, boolean visible) {
         overlayJob("visible", path, o -> {
-            o.setVisible(new File(path), root, visible);
+            o.setVisible(new File(path), trail, visible);
             return true;
         });
+    }
+
+    /** A feature row's eye (G4.2c, {@link OverlayStore#setFeatureVisible}); on the overlay worker. */
+    public static void setOverlayFeatureVisible(long fid, boolean visible) {
+        overlayJob("visible", "", o -> {
+            o.setFeatureVisible(fid, visible);
+            return true;
+        });
+    }
+
+    /** A feature row's delete (G4.2c, {@link OverlayStore#deleteFeature}); on the overlay worker. */
+    public static void deleteOverlayFeature(long fid) {
+        overlayJob("delete", "", o -> {
+            o.deleteFeature(fid);
+            return true;
+        });
+    }
+
+    /** A folder's rows ({@link OverlayStore#children}); null before the store opens (G4.2c). */
+    public static String[] overlayChildren(String path, String[] trail, double lat, double lon) {
+        final OverlayStore o = overlays;
+        return o == null ? null : o.children(new File(path), trail, lat, lon);
+    }
+
+    /** A content source's search ({@link OverlayStore#find}); null before the store opens (G4.2c). */
+    public static String[] findOverlayFeatures(String type, String terms, double west, double south, double east,
+                                               double north) {
+        final OverlayStore o = overlays;
+        return o == null ? null : o.find(type, terms, west, south, east, north);
     }
 
     /**
@@ -393,9 +426,26 @@ public final class WindowApp {
         geoPackageJob(g -> g.deleteData(new File(path)));
     }
 
-    /** Show or hide a GeoPackage's root folder, or the file when {@code root} is null (G4.2b); on the overlay worker. */
-    public static void setGeoPackageVisible(String path, String root, boolean visible) {
-        geoPackageJob(g -> g.setVisible(new File(path), root, visible));
+    /**
+     * Show or hide a GeoPackage's folder, {@code trail} its folders from the
+     * root down, or the file when {@code trail} is null (G4.2b, G4.2c); on
+     * the overlay worker.
+     */
+    public static void setGeoPackageVisible(String path, String[] trail, boolean visible) {
+        geoPackageJob(g -> g.setVisible(new File(path), trail, visible));
+    }
+
+    /** A GeoPackage folder's rows ({@link GeoPackages#children}); null before they open (G4.2c). */
+    public static String[] geoPackageChildren(String path, String[] trail, double lat, double lon) {
+        final GeoPackages g = geoPackages;
+        return g == null ? null : g.children(new File(path), trail, lat, lon);
+    }
+
+    /** A GeoPackage list's search ({@link GeoPackages#find}); null before they open (G4.2c). */
+    public static String[] findGeoPackageFeatures(String path, String terms, double west, double south, double east,
+                                                  double north) {
+        final GeoPackages g = geoPackages;
+        return g == null ? null : g.find(new File(path), terms, west, south, east, north);
     }
 
     private static synchronized void geoPackageJob(java.util.function.Consumer<GeoPackages> job) {

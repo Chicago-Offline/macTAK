@@ -135,10 +135,45 @@ public final class EngineBridge {
     /** Drop a file from the file overlays' store (G4.1a). */
     public static void removeOverlay(String path) { WindowApp.removeOverlay(path); }
 
-    /** Show or hide a file's root folder, or the whole file when {@code root} is null (G4.1c). */
-    public static void setOverlayVisible(String path, String root, boolean visible) {
-        WindowApp.setOverlayVisible(path, root, visible);
+    /**
+     * Show or hide a file's folder, {@code trail} its folders from the root
+     * down, or the whole file when {@code trail} is null (G4.1c, G4.2c).
+     */
+    public static void setOverlayVisible(String path, String[] trail, boolean visible) {
+        WindowApp.setOverlayVisible(path, trail, visible);
     }
+
+    /**
+     * A folder's rows (G4.2c), 13 fields each: its folders, then its own
+     * features, by distance from (lat, lon) or by name when lat is NaN
+     * ({@code FeatureSetHierarchyListItem.getChildAt}); null until the store
+     * opens. A folder: "folder", name, uid, shown "1"/"0", child count,
+     * descendant count, then empty fields. A feature: "feature", name, id,
+     * shown "1"/"0" (or "" with no eye), icon URI, ARGB colour, "1" for a
+     * point, minX, minY, maxX, maxY, a point's altitude HAE ("NaN"), "1"
+     * when it can be deleted.
+     */
+    public static String[] overlayChildren(String path, String[] trail, double lat, double lon) {
+        return WindowApp.overlayChildren(path, trail, lat, lon);
+    }
+
+    /**
+     * A content source's search (G4.2c, {@code FeatureDataStoreHierarchyListItem.find}):
+     * the features of {@code type} named like {@code terms}, in the box (NaN:
+     * none), as {@link #overlayChildren}'s feature rows; null until the store opens.
+     */
+    public static String[] findOverlayFeatures(String type, String terms, double west, double south, double east,
+                                               double north) {
+        return WindowApp.findOverlayFeatures(type, terms, west, south, east, north);
+    }
+
+    /** A feature row's eye in the file overlays' store (G4.2c). */
+    public static void setOverlayFeatureVisible(long fid, boolean visible) {
+        WindowApp.setOverlayFeatureVisible(fid, visible);
+    }
+
+    /** A feature row's delete in the file overlays' store (G4.2c). */
+    public static void deleteOverlayFeature(long fid) { WindowApp.deleteOverlayFeature(fid); }
 
     /** What the overlay worker has done since the last call: kind, path, "1" or "0", ... (G4.1c). */
     public static String[] overlayResults() { return WindowApp.overlayResults(); }
@@ -157,9 +192,23 @@ public final class EngineBridge {
     /** Drop a GeoPackage's layer and catalog row: {@code GeoPackageImporter.deleteData} (G4.2b). */
     public static void deleteGeoPackage(String path) { WindowApp.deleteGeoPackage(path); }
 
-    /** Show or hide a GeoPackage's root folder, or the whole file when {@code root} is null (G4.2b). */
-    public static void setGeoPackageVisible(String path, String root, boolean visible) {
-        WindowApp.setGeoPackageVisible(path, root, visible);
+    /**
+     * Show or hide a GeoPackage's folder, {@code trail} its folders from the
+     * root down, or the whole file when {@code trail} is null (G4.2b, G4.2c).
+     */
+    public static void setGeoPackageVisible(String path, String[] trail, boolean visible) {
+        WindowApp.setGeoPackageVisible(path, trail, visible);
+    }
+
+    /** A GeoPackage folder's rows, as {@link #overlayChildren}'s (G4.2c). */
+    public static String[] geoPackageChildren(String path, String[] trail, double lat, double lon) {
+        return WindowApp.geoPackageChildren(path, trail, lat, lon);
+    }
+
+    /** A GeoPackage list's search, as {@link #findOverlayFeatures} with no type (G4.2c). */
+    public static String[] findGeoPackageFeatures(String path, String terms, double west, double south, double east,
+                                                  double north) {
+        return WindowApp.findGeoPackageFeatures(path, terms, west, south, east, north);
     }
 
     /** The GeoPackage imports done since the last call: path, "SUCCESS"/"IGNORE"/"FAILURE", ... (G4.2b). */

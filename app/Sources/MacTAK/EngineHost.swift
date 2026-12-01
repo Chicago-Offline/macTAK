@@ -42,6 +42,9 @@ final class EngineHost: ObservableObject {
     /// The file overlays (G4.1a): their store opens under its ATAK
     /// directory, and its launch scan runs once the store is open.
     var fileOverlays: FileOverlays?
+    /// The GeoPackage layers (G4.2b): they open with the map, beside the
+    /// file overlays' store.
+    var geoPackages: GeoPackageImporter?
 
     /// Start the engine on `view` (once per process: a process gets one JVM).
     func attach(_ view: MetalView) {
@@ -200,6 +203,8 @@ final class EngineHost: ObservableObject {
             if state != .running { state = .running }
             fileOverlays?.scanWhenReady(engine)
             fileOverlays?.poll()
+            geoPackages?.attach(engine)
+            geoPackages?.poll()
         case .exited:
             poll?.invalidate()
             if case .failed = state { return }
@@ -232,3 +237,6 @@ final class EngineHost: ObservableObject {
 
 /// The file overlays reach the engine's store through the bridge (G4.1a).
 extension EngineBridge: OverlayEngine {}
+
+/// The GeoPackage layers reach the engine through the bridge (G4.2b).
+extension EngineBridge: GeoPackageEngine {}

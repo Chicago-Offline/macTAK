@@ -23,7 +23,9 @@
 //   FileOverlayContentHandler). A delete is ImportReceiver.remove: the
 //   importer drops the file from the store, then the file is deleted;
 // - ImportFileSortedListener: a sorted file the store already has is gone
-//   to (its handler's goTo), whatever the flags, as 5.5 does.
+//   to (its handler's goTo), whatever the flags, as 5.5 does. A file the
+//   store hasn't is looked for among the GeoPackages' handlers (G4.2b), as
+//   URIContentManager asks each content resolver; so is a notice's.
 //
 // Engine calls are made on the main actor.
 
@@ -84,6 +86,8 @@ public final class FileOverlays: ObservableObject {
     public weak var notifier: ImportNotifier?
     /// Fits the map to points (ATAKUtilities.scaleToFit).
     public var fit: (([CotPoint]) -> Void)?
+    /// The GeoPackages' content resolver (G4.2b), for goTo.
+    public weak var geoPackages: GeoPackageImporter?
     /// The imports waiting for their parse, by path: their options and notice.
     private var pending: [String: (options: ImportOptions, notice: String)] = [:]
     private var nextNotice = 1
@@ -242,12 +246,16 @@ public final class FileOverlays: ObservableObject {
         }
     }
 
-    /// FileOverlayContentHandler.goTo: fit the file's bounds; nothing
-    /// without them.
+    /// The file's handler's goTo (URIContentManager.getHandler): the
+    /// store's (FileOverlayContentHandler), else a GeoPackage's. Fits the
+    /// file's bounds; nothing without a handler or bounds.
     public func goTo(path: String) {
-        guard let flat = engine?.overlayRoots(box: nil),
-              let bounds = Self.parseRoots(flat).first(where: { $0.row.path == path })?.row.bounds else { return }
-        fit?(bounds.corners)
+        let row = engine?.overlayRoots(box: nil).flatMap { Self.parseRoots($0).first(where: { $0.row.path == path }) }
+        if let row {
+            if let bounds = row.row.bounds { fit?(bounds.corners) }
+            return
+        }
+        geoPackages?.goTo(path: path)
     }
 
     /// Each stored file's overlay, shown when any root folder is (one store

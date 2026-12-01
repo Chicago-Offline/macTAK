@@ -119,6 +119,9 @@ final class OverlayManagerModel: ObservableObject {
         if let files = overlays.files {
             watches.append(files.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
         }
+        if let geoPackages = overlays.geoPackages {
+            watches.append(geoPackages.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
+        }
         if let resources = overlays.resources {
             watches.append(resources.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
         }
@@ -149,9 +152,10 @@ final class OverlayManagerModel: ObservableObject {
         if !showAll, let v = view { filters.fieldOfView = Self.fieldOfView(v) }
         if selfAuthored { filters.author = connections.uid }
         let files = overlays.files?.lists(in: filters.fieldOfView?.box) ?? []
+        let geoPackages = overlays.geoPackages?.lists(in: filters.fieldOfView?.box) ?? []
         let resources = overlays.resources?.rows() ?? []
-        let tree = OverlayTree.build(overlays.items(), files: files, resources: resources, filters: filters,
-                                     sort: treeSort(view))
+        let tree = OverlayTree.build(overlays.items(), files: files, geoPackages: geoPackages, resources: resources,
+                                     filters: filters, sort: treeSort(view))
         let next = search.isEmpty ? tree : OverlayTree.search(search, in: tree, sort: treeSort(view))
         if next != rows { rows = next }
         if let s = selected, !Self.contains(tree, uid: s) { selected = nil }
@@ -372,7 +376,7 @@ final class OverlayManagerModel: ObservableObject {
         var out: [OverlayTree.Node] = []
         func walk(_ nodes: [OverlayTree.Node]) {
             for n in nodes {
-                if n.item != nil || n.file != nil || n.remote != nil, checked.contains(n.id),
+                if n.item != nil || n.file != nil || n.remote != nil || n.geoPackage != nil, checked.contains(n.id),
                    seen.insert(n.uid).inserted { out.append(n) }
                 walk(n.children ?? [])
             }
@@ -439,7 +443,7 @@ struct OverlayIconView: View {
     static let drawableSymbols = [
         "shape": "square.on.circle", "ruler": "ruler", "ic_route": "point.topleft.down.to.point.bottomright.curvepath",
         "pairing_line_white": "line.diagonal.arrow", "ic_menu_import_file": "square.and.arrow.down.on.square",
-        "importmgr_status": "circle.fill",
+        "importmgr_status": "circle.fill", "gpkg": "cylinder.split.1x2",
     ]
 
     var body: some View {

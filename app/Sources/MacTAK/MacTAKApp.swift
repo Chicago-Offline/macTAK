@@ -171,6 +171,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let atakDir = try FileOverlays.appDirectory(suite: suite)
             let overlays = FileOverlays(atakDir: atakDir, importers: importers)
             let resolvers = ImportResolvers(atakDir: atakDir, importers: importers)
+            // GeopackageMapComponent (G4.2b): its importer, and its resolver
+            // with the run-time ones
+            let geoPackages = GeoPackageImporter(atakDir: atakDir, importers: importers)
+            resolvers.addImporterClass(geoPackages.resolver)
+            geoPackages.notifier = notices
+            geoPackages.fit = { [host] points in host.goTo(points, altitude: nil, marker: false, point: false) }
+            overlays.geoPackages = geoPackages
+            host.geoPackages = geoPackages
             // 5.5's start-up ImportFilesTask over atakdata, once the store can take files
             let atakdata = try? ImportFilesTask.appDirectory(suite: suite)
             overlays.onScanned = {
@@ -231,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         connections = ServerConnections(settings: settings, identities: .login, me: me, mesh: mesh,
                                         chatStore: chatStore, mapItemStore: mapItemStore)
         connections.overlays.files = host.fileOverlays
+        connections.overlays.geoPackages = host.geoPackages
         connections.overlays.resources = networkResources
         importManager = ImportManager(resolvers: importResolvers, settings: settings)
         importManager.resourcesUI = networkUI

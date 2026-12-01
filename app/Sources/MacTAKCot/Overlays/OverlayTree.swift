@@ -48,6 +48,11 @@
 //   (getDescendantCount is the features); a row's is its own counts. A
 //   search finds no file rows: 5.5's finds features, whose rows come with
 //   G4.2c.
+//   Beside the source lists, the "Geopackage" parent (G4.2b;
+//   GeopackageMapComponent's MapOverlayParent, added to File Overlays): a
+//   list per GeoPackage file (GeoPackageMapOverlay), titled by its name, its
+//   uid the store's URI and "::null" (no type filter), and under it the
+//   file's root folders. Hidden when empty, as its lists are.
 // - Network Resources (G4.1d; ImportManagerMapOverlay, order 8): a row per
 //   remote resource (RemoteResourceListItem), its sub-links under it, by
 //   title; hidden when empty. A row has no place, so the field of view
@@ -66,6 +71,8 @@ public enum OverlayTree {
     public static let routesID = "routes"
     /// MapOverlayParent's id for the file overlays.
     public static let fileOverlaysID = "fileoverlays"
+    /// GeopackageMapComponent's MapOverlayParent: its id and name.
+    public static let geoPackagesID = "Geopackage"
     /// ImportManagerMapOverlay's identifier.
     public static let networkResourcesID = "com.atakmap.android.importfiles.ui.ImportManagerMapOverlay"
 
@@ -116,6 +123,8 @@ public enum OverlayTree {
         public var file: FileOverlayRow?
         /// A File Overlays source list's type; nil for anything else.
         public var fileSource: String?
+        /// A GeoPackage's list: the file; nil for anything else.
+        public var geoPackage: String?
         /// The counts 5.5 gives a list it doesn't build rows for (a file
         /// row's, a source list's features); nil to count the rows.
         var counts: (child: Int, descendant: Int)?
@@ -141,7 +150,7 @@ public enum OverlayTree {
         public static func == (a: Node, b: Node) -> Bool {
             a.id == b.id && a.uid == b.uid && a.title == b.title && a.icon == b.icon && a.iconColor == b.iconColor
                 && a.item == b.item && a.children == b.children && a.order == b.order && a.kind == b.kind
-                && a.file == b.file && a.fileSource == b.fileSource
+                && a.file == b.file && a.fileSource == b.fileSource && a.geoPackage == b.geoPackage
                 && a.counts?.child == b.counts?.child && a.counts?.descendant == b.counts?.descendant
                 && a.remote == b.remote && a.remoteTrail == b.remoteTrail
         }
@@ -187,6 +196,7 @@ public enum OverlayTree {
 
     /// The top-level lists over `items`, empty ones hidden.
     public static func build(_ items: [OverlayItem], files: [FileOverlayList] = [],
+                             geoPackages: [FileOverlayList] = [],
                              resources: [NetworkResourceRow] = [], filters: Filters = Filters(),
                              sort: Sort = .alphabetical, overlays: [OverlayConfig] = OverlayConfig.atak) -> [Node] {
         var placed: [String: [OverlayItem]] = [:]
@@ -207,8 +217,10 @@ public enum OverlayTree {
         // Self-Authored keeps no file rows; the field of view is tested in
         // the store (FileOverlays lists only the rows in view)
         let fileLists = files.map { builder.files($0, rows: filters.author == nil ? $0.rows : []) }
+        let geoPackageLists = geoPackages.map { builder.files($0, rows: filters.author == nil ? $0.rows : []) }
         top.append(builder.parent(id: fileOverlaysID, title: "File Overlays",
-                                  icon: OverlayTree.drawable("ic_menu_overlays"), order: 9, children: fileLists))
+                                  icon: OverlayTree.drawable("ic_menu_overlays"), order: 9,
+                                  children: fileLists + [builder.geoPackages(geoPackageLists)]))
         top.append(builder.resources(resources, selfAuthored: filters.author != nil))
         return top.filter { !$0.isHiddenEmpty }.sorted(by: alphabetical)
     }
@@ -239,10 +251,18 @@ public enum OverlayTree {
                         kind: .group)
         }
 
-        /// A content source's list (FeatureDataStoreMapOverlay.ListItem)
-        /// and its files' root folders, by title.
+        /// The "Geopackage" parent under File Overlays: its files' lists.
+        func geoPackages(_ lists: [Node]) -> Node {
+            Node(id: "/" + fileOverlaysID + "/" + geoPackagesID, uid: geoPackagesID, title: geoPackagesID,
+                 icon: OverlayTree.drawable("gpkg"),
+                 children: lists.filter { !$0.isHiddenEmpty }.sorted(by: alphabetical), order: -1, kind: .parent)
+        }
+
+        /// A content source's list (FeatureDataStoreMapOverlay.ListItem), or
+        /// a GeoPackage's, and its files' root folders, by title.
         func files(_ list: FileOverlayList, rows: [FileOverlayRow]) -> Node {
-            let here = "/" + fileOverlaysID + "/" + list.type
+            let here = list.geoPackage.map { "/" + fileOverlaysID + "/" + geoPackagesID + "/" + $0 }
+                ?? "/" + fileOverlaysID + "/" + list.type
             let children = rows.map { row in
                 var n = Node(id: here + "/" + row.uid, uid: row.uid, title: row.title, icon: list.icon, order: -1,
                              kind: .features)
@@ -250,9 +270,12 @@ public enum OverlayTree {
                 n.counts = (row.childCount, row.descendantCount)
                 return n
             }.sorted(by: alphabetical)
-            var n = Node(id: here, uid: "spatial2::" + list.type, title: list.title, icon: list.icon,
+            // getUID: the store's URI and its type filter (a GeoPackage's has none)
+            let uid = list.geoPackage.map { URL(fileURLWithPath: $0).absoluteString + "::null" }
+                ?? "spatial2::" + list.type
+            var n = Node(id: here, uid: uid, title: list.title, icon: list.icon,
                          children: children, order: -1, kind: .features)
-            n.fileSource = list.type
+            if let path = list.geoPackage { n.geoPackage = path } else { n.fileSource = list.type }
             n.counts = (children.count, rows.reduce(0) { $0 + $1.descendantCount })
             return n
         }

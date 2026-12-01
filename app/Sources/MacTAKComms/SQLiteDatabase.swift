@@ -33,6 +33,16 @@ final class SQLiteDatabase {
         try exec("PRAGMA journal_mode=WAL;\n" + schema)
     }
 
+    /// Opens a file read-only and as it is: no WAL, no schema. For files
+    /// that aren't the app's (GeoPackage.isGeoPackage, G4.2b).
+    init(readingOnly url: URL) throws {
+        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            let why = db.map { String(cString: sqlite3_errmsg($0)) } ?? "out of memory"
+            sqlite3_close(db)
+            throw SQLiteError(description: "can't open \(url.path): \(why)")
+        }
+    }
+
     deinit { sqlite3_close(db) }
 
     func exec(_ sql: String) throws {

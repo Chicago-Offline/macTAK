@@ -232,4 +232,40 @@ final class OverlayManagerTests: XCTestCase {
         XCTAssertEqual(engine.removed, [a.path])
         XCTAssertFalse(FileManager.default.fileExists(atPath: a.path), "the file goes from the disk")
     }
+
+    /// G4.2b: a GeoPackage's list is shown when any row is; its eye sets the
+    /// whole file, a row's its folder; a delete of the list takes the file,
+    /// of a row nothing.
+    func testGeoPackageVisibilityAndDeleteReachItsLayer() throws {
+        let c = try launch()
+        let engine = FakeGeoPackageEngine()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("om-gpkg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("a.gpkg")
+        try Data("x".utf8).write(to: a)
+        let geoPackages = GeoPackageImporter(atakDir: dir)
+        geoPackages.attach(engine)
+        c.overlays.geoPackages = geoPackages
+        engine.roots = FakeOverlayEngine.row(a.path, "gpkg", "line", shown: false)
+            + FakeOverlayEngine.row(a.path, "gpkg", "zone", shown: true)
+
+        let top = OverlayTree.build([], geoPackages: geoPackages.lists())
+        let list = try XCTUnwrap(node(a.absoluteString + "::null", in: top))
+        let line = try XCTUnwrap(node(a.path + "#line", in: top))
+        XCTAssertEqual(c.overlays.visibility(of: line), .hidden)
+        XCTAssertEqual(c.overlays.visibility(of: list), .visible, "any row shown: shown, not partly")
+
+        c.overlays.setVisible(list, false)
+        XCTAssertEqual(engine.visibility.map(\.path), [a.path])
+        XCTAssertNil(engine.visibility.first?.root, "the whole file")
+        c.overlays.setVisible(line, true)
+        XCTAssertEqual(engine.visibility.last?.root, "line")
+
+        c.overlays.delete([line])
+        XCTAssertEqual(engine.deleted, [], "a row can't find its file")
+        c.overlays.delete([list])
+        XCTAssertEqual(engine.deleted, [a.path])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.path), "the file goes from the disk")
+    }
 }

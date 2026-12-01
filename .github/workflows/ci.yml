@@ -514,6 +514,14 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/overlay-store.sh dev/g2/build/render-overlay-store.png
 
+      - name: Draw each OGR overlay family (dev/g4/test/ogr-families.sh)
+        # G4.2a's gate: one line as GeoJSON, GML and zipped GML, SHP and
+        # zipped SHP, GPX and KMZ, each parsed into the store with its
+        # content source's provider, draws. The check must fail on an empty
+        # store, and for the zipped GML without "gml-zipped"
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/ogr-families.sh dev/g2/build/ogr-families
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →
@@ -613,6 +621,7 @@ jobs:
             dev/g2/build/render-routes.png
             dev/g2/build/render-visibility.png
             dev/g2/build/render-overlay-store.png
+            dev/g2/build/ogr-families/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

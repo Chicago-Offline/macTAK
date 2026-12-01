@@ -76,6 +76,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   status, type and inner links, an eye for its overlays, and 5.5's
   Download/Stream, Edit and Delete (local content only, or the resource
   too). A resource shared as CoT `b-i-r-r` is added with a notice.
+- GPX, shapefiles, GeoJSON, GML and KMZ import (G4.2a), with ATAK 5.5's
+  resolvers and checks. That includes zipped shapefiles and zipped GML,
+  which 5.5's zipped readers parse inside the zip. A KMZ must hold
+  vectors and open in OGR as KML. A KML Link to a KMZ now imports it too,
+  so GhostMaps' KMZ links work as in ATAK. As in 5.5:
+  - a zipped GeoJSON is copied into `overlays/` but not drawn;
+  - a GPX import shows "Importing GPX Route: <name>" and makes no route,
+    because 5.5's callback never reads the file.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks
@@ -227,6 +235,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The app allows plain `http://` to any host, as ATAK 5.5 does, for KML
   Link and HTTP URL (`NSAllowsArbitraryLoads`). HTTPS certificates are
   still checked.
+- GML opens again (#168), with ATAK 5.5's formats: the bundled GDAL builds
+  and allows the GML driver, and the engine opens GML with schema
+  downloads, xlink resolution and `.gfs` writing turned off. FlatGeobuf,
+  which 5.5 doesn't import, is no longer built or allowed (#156).
+  `make test-gdal-network` checks that a hostile GML, plain and zipped,
+  opens without a network request.
 
 ## [0.4.0] - 2026-11-26 — G3: the core client, and G2's gate closed
 

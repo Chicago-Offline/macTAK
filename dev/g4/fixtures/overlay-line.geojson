@@ -1,0 +1,4 @@
+{"type": "FeatureCollection",
+ "features": [{"type": "Feature",
+               "properties": {"name": "G4.2a line", "OGR_STYLE": "PEN(c:#FF0000,w:8px)"},
+               "geometry": {"type": "LineString", "coordinates": [[-122.4462, 37.7950], [-122.4438, 37.7950]]}}]}

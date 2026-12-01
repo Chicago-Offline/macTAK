@@ -149,8 +149,8 @@ the app.
   GeoJSON `crs` link can't fetch (#167, fixed). `make test-gdal-network`
   checks that OGR opens make no network requests.
 - The bundled GDAL (`dev/deps/gdal-drivers.txt`) and the engine's open
-  allowlist (`dev/g1/jni-extra/mactak_gdal.cpp`) don't match 5.5's
-  formats yet:
+  allowlist (`dev/g1/jni-extra/mactak_gdal.cpp`) didn't match 5.5's
+  formats (G4.2a fixed GML and FlatGeobuf):
   - **No GML driver.** #168 (GML with schema downloads and `.gfs`
     writing off) was closed as deferred to its milestone, not done.
   - **No MVT driver.** 5.5 reads `.mvt` and `.mbtiles` through the
@@ -245,7 +245,8 @@ Each PR appends its as-built section here, as in G3.
 
 - **a `g4/ogr-resolvers`.** The rest of the OGR resolvers, each with its
   content sniffing as 5.5 has it:
-  - GPX and GPX route; `GPXRouteCallback` makes G3.10 routes;
+  - GPX and GPX route, with `GPXRouteCallback` (as built, it makes no
+    route: 5.5's callback never reads the file);
   - SHP and SHPZ;
   - GeoJSON(Z) and GML(Z);
   - KMZ.
@@ -498,7 +499,7 @@ sniffing, scan order, the refresh, and the one scan per launch.
 **Still to come in later G4 PRs:**
 
 - the zipped providers 5.5 registers in `initComponents` (`shp-zipped`
-  and `gml-zipped`) come with G4.2a. 5.5 never registers
+  and `gml-zipped`) came with G4.2a. 5.5 never registers
   `geojson-zipped`, so a zipped GeoJSON in `overlays/` doesn't parse
   there either, and macTAK keeps that;
 - FalconView's and MVT's icons, which are Android resources, come with
@@ -767,9 +768,8 @@ resource takes the sorted file's path, MD5, type and time.
 - `NetworkLinkRefresh` cancels a name's old task on a new interval but
   keeps it first in its list, so a later stop reaches the cancelled task
   and the new one runs on (kept, as 5.5 does).
-- Not yet: 5.5 also sorts a link's GRG and KMZ files. They join with
-  those resolvers (G4.7a, G4.2a); a KMZ link is fetched and its links
-  followed, but not imported yet.
+- 5.5 also sorts a link's GRG and KMZ files. KMZ joined with G4.2a; GRG
+  joins with G4.7a.
 
 **`RemoteResourceResolver`**, added to the kernel resolvers as
 `LayersMapComponent` adds it:
@@ -860,3 +860,102 @@ against a local HTTP server:
   outcomes, and the Overlay Manager's list.
 
 `make test-gdal-network` is unchanged: OGR still makes no request.
+
+## G4.2a as built (`g4/ogr-resolvers`)
+
+5.5's OGR resolvers, read from `gov.tak.api.importfiles`'
+`ImportGPXResolver`, `ImportGPXRouteResolver`, `ImportSHPResolver`,
+`ImportSHPZResolver`, `ImportGeoJsonResolver`, `ImportGeoJsonZResolver`,
+`ImportGMLResolver` and `ImportGMLZResolver`, the app's `ImportKMZResolver`,
+`KMZPackageImporter.getContentTypes`, `GPXRouteCallback`,
+`RouteMapReceiver.ImportRouteTask`, the `*SpatialDb` zipped providers and
+`RecursiveFeatureDataSource`.
+
+**The engine** (`dev/deps`, `dev/g1`):
+
+- GDAL is 5.5's set. The GML driver is built and allowed (#168), and
+  FlatGeobuf is neither (#156): `gdal-drivers.txt`, `build-deps.sh`,
+  `mactak_gdal.cpp`'s allowlist and `ogr-open-driver-allowlist.patch`.
+- A `.gml` path, plain or inside a zip, goes to the GML driver alone, with
+  `DOWNLOAD_SCHEMA=NO`, `SKIP_RESOLVE_ELEMS=ALL` and `WRITE_GFS=NO`. Those
+  are open options that only GML takes, so no other open sees them. Stock
+  GDAL writes a `.gfs` beside a GML it reads; the engine doesn't.
+- 5.5's zipped providers, `shp-zipped` and `gml-zipped`
+  (`ZippedFeatureDataSource` over a port of `RecursiveFeatureDataSource`,
+  in `mactak.headless`). The overlay store registers them as
+  `WktMapComponent.initComponents` does. They open the zip as a
+  `ZipVirtualFile` and give each `.shp` or `.gml` in it to `ogr`, which
+  reads through `/vsizip/`.
+- `ogr-provider-name.patch`: the engine's OGR provider and its content are
+  named `ogr`, as on Android. The desktop build said `OGR`, and
+  `RecursiveFeatureDataSource` keeps only content whose provider is `ogr`,
+  so every zipped entry was dropped. The store now records `ogr`, as 5.5
+  does.
+
+**The resolvers** (`MacTAKComms/ImportFiles`), in `GetKernelSorters`'
+order, with 5.5's names, content types and MIME types:
+
+- GPX and GPX route: `<gpx` in the first 1024 characters, `GPX`,
+  `application/gpx+xml`. The route resolver tells only the file-sorted
+  listeners, and doesn't mark the file sorted.
+- SHP: the file code 9994, big-endian. Its sort copies the member files
+  (the same name in any case, and `<name>.shp.xml`) unless the import is
+  in place; a move and no flag copy too, as 5.5 does. SHPZ: a valid
+  `.shp`, a `.shx` and a `.dbf` in the zip. Both are `Shapefile`.
+- GeoJSON: `FeatureCollection` in 2048 characters. GeoJSONZ: a `.geojson`
+  entry, with 5.5's content type, the string `GEOJSON_CONTENT_TYPE`. No
+  importer takes it, so a zipped GeoJSON is sorted into `overlays/` and
+  not parsed. 5.5 never registers `geojson-zipped` either, so the launch
+  scan fails it each time, as there.
+- GML: `<gml` in 2048 characters. GMLZ: a `.gml` entry. Both `GML`.
+- KMZ (`KMZ File`, after the dynamic resolvers), strict as the task's
+  flag says:
+  1. `hasKML`: strict, one top-level `doc.kml` in any case, no other
+     `.kml`, and it is KML; otherwise any `.kml` entry that is KML. A zip
+     5.5's `ZipFile` can't open passes (ATAK-8959).
+  2. `getContentTypes` holds `KML`: a geometry inside a Placemark in the
+     document KML (the top-level `doc.kml`, else the first top-level
+     `.kml`). A KMZ of GroundOverlays is a GRG's and doesn't match.
+  3. OGR opens it with a driver whose name holds `kml`. This is 5.5's
+     `ogr.Open` through the engine (`EngineBridge.ogrDriverName`, on the
+     main thread); without the engine, no KMZ matches.
+- A KML Link's downloads go through `ImportNetworkLinksTask`'s sorters:
+  KMZ (not strict), then KML, the first that matches. The resource's type
+  is the sorter's extension (`KMZ`, `KML`), and a KMZ is imported as KML
+  with the KMZ MIME type. So a linked KMZ (GhostMaps' raw KMZ URL, say)
+  now draws. GRG joins with G4.7a.
+
+**`GPXRouteCallback`**, which the callback registry gives both GPX
+resolvers: 5.5 sends `Uri.fromFile(src).toString()` to `ROUTE_IMPORT`,
+and `ImportRouteTask` opens `new File(that string)`. That is the relative
+path `file:/…`, never the file. So a sorted GPX toasts "Importing GPX
+Route: <name>" (the name from the escaped URI, less its `%`s) and the read
+fails. With `displayResults` off, nothing else shows and no route is made.
+Ported as that: the toast, then the failed read. The older
+`ImportGPXRouteSort` passed the path and made routes, which is what the
+plan's "makes G3.10 routes" described; 5.5 wins.
+
+`RouteGpxIO`'s conversion isn't reached on this path, so it isn't ported.
+When the route import menu comes, note that it dereferences a route's TAK
+`<extensions>` without null checks. A GPX `<rte>` without them throws in
+an `AsyncTask`, which ends the app on Android.
+
+**Gate:**
+
+- `dev/g4/test/ogr-families.sh` (CI): one line as GeoJSON, GML, zipped GML,
+  SHP, zipped SHP, GPX and KMZ, each added to the store with its content
+  source's provider, must draw. GeoJSON, GML and SHP carry an
+  `OGR_STYLE` field to be red. GPX can't (GDAL names a GPX extension
+  `ogr_OGR_STYLE`), so it is checked in the engine's default colour, blue
+  for that file in a fresh process. No `.gfs` may appear beside the GML.
+  The check must fail on an empty store, and for the zipped GML given to
+  plain `ogr`.
+- `make test-gdal-network`: the hostile GML now opens and must read its
+  feature without a request, and so must a zipped copy through
+  `gml-zipped`. The control must see stock GDAL write a `.gfs`.
+- `layer.sh`: plain GML, zipped GML and zipped SHP legs
+  (`atak-headless --layer FILE,HINT`).
+- `OGRResolverTests` (15): each resolver's match, sort and types, the KMZ
+  checks, the GPX callback's toast, and each family imported through the
+  chain to the store with its hint. `NetworkResourcesTests` adds a linked
+  KMZ, sorted as `KMZ` and imported.

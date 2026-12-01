@@ -125,15 +125,18 @@ final class ImportResolverTests: XCTestCase {
     // MARK: - GetKernelSorters
 
     @MainActor
-    func testKernelSortersAreInFivePointFivesOrder() {
+    func testKernelSortersAreInFivePointFivesOrder() throws {
         let resolvers = ImportResolvers(atakDir: atak, importers: ImporterManager())
         let extra = PlainResolver(ext: ".abc", destinationDir: overlays)
         resolvers.addImporterClass(extra)
         resolvers.addImporterClass(extra)
         let sorters = resolvers.kernelSorters()
         XCTAssertTrue(sorters.first is ImportKMLResolver, "KML is first in 5.5's list")
-        XCTAssertTrue(sorters.last === extra, "dynamically registered ones follow the built-in ones, once")
-        XCTAssertEqual(sorters.count, 2)
+        XCTAssertEqual(sorters.filter { $0 === extra }.count, 1, "a dynamically registered one is in once")
+        let at = try XCTUnwrap(sorters.firstIndex { $0 === extra })
+        XCTAssertTrue(sorters[at - 1] is ImportSHPZResolver, "after the built-in ones up to the TXT resolvers")
+        XCTAssertTrue(sorters[at + 1] is ImportKMZResolver, "before the yet-to-be-ported ones, KMZ among them")
+        XCTAssertEqual(sorters.count, 11)
         // the ported built-ins keep 5.5's relative order
         let names = sorters.compactMap { $0 is PlainResolver ? nil : String(describing: type(of: $0)) }
         var cursor = ImportResolvers.kernelOrder.startIndex

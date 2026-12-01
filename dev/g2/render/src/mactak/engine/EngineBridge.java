@@ -147,6 +147,26 @@ public final class EngineBridge {
     public static String[] overlays() { return WindowApp.overlays(); }
 
     /**
+     * The KMZ resolver's last check (G4.2a): 5.5's {@code ogr.Open(path,
+     * false)} and its driver's name, or null when OGR can't open the path.
+     * GDAL is kept offline here as everywhere (keepOffline).
+     */
+    public static String ogrDriverName(String path) {
+        org.gdal.ogr.DataSource dataSource = null;
+        try {
+            dataSource = org.gdal.ogr.ogr.Open(path, false);
+            if (dataSource == null) return null;
+            final org.gdal.ogr.Driver driver = dataSource.GetDriver();
+            return driver == null ? null : driver.GetName();
+        } catch (Throwable t) {
+            System.err.println("EngineBridge: Error occurred testing KMZ file: " + t);
+            return null;
+        } finally {
+            if (dataSource != null) dataSource.delete();
+        }
+    }
+
+    /**
      * The File Overlays rows, eight fields each: path, type, root folder,
      * shown ("1"/"0"), child count, descendant count, the file's bounds
      * "minX,minY,maxX,maxY" or "", and whether a feature meets the box west,

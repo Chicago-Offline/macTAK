@@ -144,6 +144,24 @@ open class ImportResolver: @unchecked Sendable {
         notifyImportListeners(src: src, dst: dst, flags: flags)
     }
 
+    /// What 5.5's content checks read: one read of a `characters`-long char
+    /// buffer through an InputStreamReader (UTF-8), so the file's first
+    /// `characters` characters; nil when the file can't be read or is empty.
+    static func leadingText(of file: URL, characters: Int) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        // a UTF-8 character is at most 4 bytes
+        guard let data = try? handle.read(upToCount: characters * 4), !data.isEmpty else { return nil }
+        return String(String(decoding: data, as: UTF8.self).prefix(characters))
+    }
+
+    /// java.util.zip.ZipFile on `file`: nil when it doesn't exist or isn't a
+    /// zip 5.5 could open.
+    static func zipArchive(_ file: URL) -> ZipArchive? {
+        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+        return try? ZipArchive(data: data)
+    }
+
     /// FileSystemUtils.copyFile: replaces what is at `dest`.
     static func copy(_ src: URL, to dest: URL) throws {
         let fm = FileManager.default

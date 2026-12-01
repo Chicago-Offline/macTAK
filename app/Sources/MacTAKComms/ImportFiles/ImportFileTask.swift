@@ -81,7 +81,7 @@ public struct ImportFileTask {
     /// doInBackground: import the file at `path` (a path or a file: URI).
     public func run(_ path: String) async -> Result {
         guard !path.isEmpty else { return .failure("No file specified") }
-        let sorters = resolvers.kernelSorters()
+        let sorters = resolvers.kernelSorters(kmzStrict: flags.contains(.kmzStrictMode))
         if sorters.isEmpty { return .failure("Found no app import handlers") }
         let file = path.hasPrefix("file:") ? URL(string: path).map { URL(fileURLWithPath: $0.path) } : URL(fileURLWithPath: path)
         guard let file else { return .failure("Import file not found: \(path)") }

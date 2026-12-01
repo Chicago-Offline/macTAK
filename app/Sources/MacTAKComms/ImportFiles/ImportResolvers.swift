@@ -48,6 +48,9 @@ public final class ImportResolvers: @unchecked Sendable {
     public var fileSortedListener: (any FileSortedListener)?
     /// NotifyingImportListener.
     public var importListener: (any ImportListener)?
+    /// The engine's ogr.Open, for the KMZ resolver's last check (G4.2a);
+    /// with none, no KMZ matches.
+    public var ogrDriverName: ImportKMZResolver.OGRDriverName?
 
     public init(atakDir: URL, importers: ImporterManager,
                 registry: ImportResolverCallbackRegistry = ImportResolverCallbackRegistry()) {
@@ -57,15 +60,28 @@ public final class ImportResolvers: @unchecked Sendable {
     }
 
     /// GetKernelSorters: the ported resolvers in 5.5's order, initialised.
-    /// Clean them up (`cleanup`) when done.
-    public func kernelSorters() -> [ImportResolver] {
+    /// `kmzStrict` is the KMZ resolver's strict mode (the import task's
+    /// FlagKMZStrictMode). Clean them up (`cleanup`) when done.
+    public func kernelSorters(kmzStrict: Bool = false) -> [ImportResolver] {
         let overlays = atakDir.appendingPathComponent(SpatialDbContentSource.overlaysDirectory, isDirectory: true)
         var sorters: [ImportResolver] = [
             ImportKMLResolver(displayName: "KML File", destinationDir: overlays),
+            ImportGeoJsonResolver(displayName: "GeoJSON", destinationDir: overlays),
+            ImportGeoJsonZResolver(displayName: "Zipped GeoJSON", destinationDir: overlays),
+            ImportGMLResolver(displayName: "GML", destinationDir: overlays),
+            ImportGMLZResolver(displayName: "Zipped GML", destinationDir: overlays),
+            ImportGPXResolver(displayName: "GPX File", destinationDir: overlays),
+            ImportGPXRouteResolver(displayName: "GPX File", destinationDir: overlays),
+            ImportSHPResolver(displayName: "Shapefile", destinationDir: overlays),
+            ImportSHPZResolver(displayName: "Zipped Shapefile", destinationDir: overlays),
         ]
         lock.lock()
         sorters += dynamic
         lock.unlock()
+        sorters += [
+            ImportKMZResolver(displayName: "KMZ File", destinationDir: overlays, strict: kmzStrict,
+                              ogrDriverName: ogrDriverName),
+        ]
         sorters.forEach(initImportResolver)
         return sorters
     }

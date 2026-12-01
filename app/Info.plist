@@ -30,6 +30,14 @@
 	<string>macTAK reports your position to your team in its self-SA, as a TAK client does. You can place yourself by hand instead.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>macTAK reports your position to your team in its self-SA, as a TAK client does. You can place yourself by hand instead.</string>
+	<!-- 5.5's manifest sets usesCleartextTraffic: KML Link and HTTP URL
+	     fetch plain http:// from any host. App Transport Security would
+	     refuse it for named hosts. HTTPS certificates are still checked. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>

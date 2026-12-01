@@ -805,6 +805,13 @@ resource takes the sorted file's path, MD5, type and time.
   sends the saved password. macTAK uses the Mac's trust, and a TAK
   server's own truststore for that server; an untrusted certificate fails
   with 5.5's "Remote … Download Failed" notice.
+- Plain `http://` works for any host, as 5.5's manifest allows
+  (`usesCleartextTraffic`): `app/Info.plist` sets ATS's
+  `NSAllowsArbitraryLoads`. Without it, macOS refused plain HTTP to a
+  named host; IP addresses and `localhost` were exempt, so the tests and
+  a `127.0.0.1` feed didn't show it (found in the owner's hand check).
+  Checked in a bundled probe: plain HTTP loads, and self-signed, expired
+  and wrong-host certificates are still refused.
 
 **The app:**
 

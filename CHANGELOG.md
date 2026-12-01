@@ -224,6 +224,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   password; macTAK refuses a certificate the Mac doesn't trust, or, for a
   connected TAK server, one that doesn't chain to its truststore (owner's
   decision, 2026-11-30).
+- The app allows plain `http://` to any host, as ATAK 5.5 does, for KML
+  Link and HTTP URL (`NSAllowsArbitraryLoads`). HTTPS certificates are
+  still checked.
 
 ## [0.4.0] - 2026-11-26 — G3: the core client, and G2's gate closed
 

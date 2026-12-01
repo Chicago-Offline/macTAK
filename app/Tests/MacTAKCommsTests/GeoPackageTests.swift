@@ -1,6 +1,7 @@
 // G4.2b: GeoPackages, as ATAK 5.5 imports them —
 //
-// - the kernel GeoPackageImportResolver: a name ending "gpkg" (no dot)
+// - the kernel GeoPackageImportResolver, its "gpkg" registered for the
+//   Import Manager's file browser: a name ending "gpkg" (no dot)
 //   that is a GeoPackage (an SQLite header and a gpkg_contents table),
 //   read without changing the file; sorted to the ATAK directory itself,
 //   to the file-sorted listeners only, as "GeoPackage",
@@ -110,6 +111,17 @@ final class GeoPackageTests: XCTestCase {
         let at = try XCTUnwrap(names.firstIndex(of: "GeoPackageImportResolver"))
         XCTAssertLessThan(names.firstIndex(of: "ImportSHPZResolver") ?? .max, at)
         XCTAssertLessThan(at, names.firstIndex(of: "ImportKMZResolver") ?? -1)
+    }
+
+    func testAddingItRegistersGpkgForTheFileBrowser() throws {
+        let resolvers = ImportResolvers(atakDir: atak, importers: ImporterManager())
+        XCTAssertFalse(resolvers.supportedExtensions.contains("gpkg"))
+        XCTAssertTrue(resolvers.supportedExtensions.isSuperset(of: ["kml", "kmz", "shp", "gpx", "geojson", "gml"]))
+        let (importer, _) = importer()
+        resolvers.addImporterClass(importer.resolver)
+        XCTAssertTrue(resolvers.supportedExtensions.contains("gpkg"), "registerExtension")
+        resolvers.removeImporterClass(importer.resolver)
+        XCTAssertFalse(resolvers.supportedExtensions.contains("gpkg"), "unregisterExtension")
     }
 
     // MARK: - the importer's notices

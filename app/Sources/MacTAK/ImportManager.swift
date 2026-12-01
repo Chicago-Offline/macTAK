@@ -45,13 +45,6 @@ final class ImportManager: ObservableObject {
     /// The add dialog for KML Link and HTTP URL (G4.1d).
     weak var resourcesUI: NetworkResourcesUI?
 
-    /// ImportFilesTask's static extension list, less the video and imagery
-    /// suffixes 5.5 adds from its video and imagery types (G4.7).
-    static let supportedExtensions = [
-        "dpk", "zip", "kml", "kmz", "lpt", "drw", "xml", "txt", "pref", "cot", "sqlite", "shp", "gml", "gpx",
-        "geojson", "mvt", "jpg", "jpeg", "png", "csv", "inf", "infz", "apk",
-    ]
-
     init(resolvers: ImportResolvers?, settings: UserDefaults) {
         self.resolvers = resolvers
         self.settings = settings
@@ -93,7 +86,10 @@ final class ImportManager: ObservableObject {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = Self.supportedExtensions.compactMap { UTType(filenameExtension: $0) }
+        // ImportFilesTask.getSupportedExtensions: the static list and the
+        // run-time resolvers' ("gpkg", G4.2b)
+        panel.allowedContentTypes = (resolvers?.supportedExtensions ?? []).sorted()
+            .compactMap { UTType(filenameExtension: $0) }
         panel.directoryURL = startDirectory
         guard panel.runModal() == .OK else { return }
         // 5.5 toasts "No Files Were Selected to Import!" on an empty OK; the

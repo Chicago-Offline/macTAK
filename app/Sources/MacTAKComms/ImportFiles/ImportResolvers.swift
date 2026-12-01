@@ -44,6 +44,13 @@ public final class ImportResolvers: @unchecked Sendable {
     /// time (GeoPackageImportResolver, G4.2b); GetKernelSorters puts them
     /// after the TXT resolvers.
     private var dynamic: [ImportResolver] = []
+    /// ImportFilesTask's extensions: its static list, less the video and
+    /// imagery suffixes 5.5 adds from its video and imagery types (G4.7),
+    /// and those addImporterClass registers ("gpkg", G4.2b).
+    private var extensions: Set<String> = [
+        "dpk", "zip", "kml", "kmz", "lpt", "drw", "xml", "txt", "pref", "cot", "sqlite", "shp", "gml", "gpx",
+        "geojson", "mvt", "jpg", "jpeg", "png", "csv", "inf", "infz", "apk",
+    ]
     /// ImportFileSortedListener: told of a sorted file first.
     public var fileSortedListener: (any FileSortedListener)?
     /// NotifyingImportListener.
@@ -93,18 +100,39 @@ public final class ImportResolvers: @unchecked Sendable {
         return sorters
     }
 
-    /// addImporterClass: a resolver for every later list, once.
+    /// addImporterClass: a resolver for every later list, once, its
+    /// extension registered (ImportFilesTask.registerExtension).
     public func addImporterClass(_ resolver: ImportResolver) {
         lock.lock()
         defer { lock.unlock() }
-        if !dynamic.contains(where: { $0 === resolver }) { dynamic.append(resolver) }
+        guard !dynamic.contains(where: { $0 === resolver }) else { return }
+        dynamic.append(resolver)
+        if let ext = Self.bareExtension(resolver.ext) { extensions.insert(ext) }
     }
 
-    /// removeImporterClass.
+    /// removeImporterClass: its extension leaves the list too
+    /// (unregisterExtension), even one the static list had, as in 5.5.
     public func removeImporterClass(_ resolver: ImportResolver) {
         lock.lock()
         defer { lock.unlock() }
+        guard dynamic.contains(where: { $0 === resolver }) else { return }
         dynamic.removeAll { $0 === resolver }
+        if let ext = Self.bareExtension(resolver.ext) { extensions.remove(ext) }
+    }
+
+    /// ImportFilesTask.getSupportedExtensions: what the Import Manager's
+    /// file browser shows, without dots.
+    public var supportedExtensions: Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return extensions
+    }
+
+    /// registerExtension's form: a leading dot dropped; nil for none.
+    private static func bareExtension(_ ext: String?) -> String? {
+        guard var ext, !ext.isEmpty else { return nil }
+        if ext.hasPrefix(".") { ext.removeFirst() }
+        return ext
     }
 
     /// initImportResolver.

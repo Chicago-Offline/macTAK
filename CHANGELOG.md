@@ -84,6 +84,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a zipped GeoJSON is copied into `overlays/` but not drawn;
   - a GPX import shows "Importing GPX Route: <name>" and makes no route,
     because 5.5's callback never reads the file.
+- GeoPackage import (G4.2b), as ATAK 5.5's `GeoPackageImporter` does it.
+  Each file gets its own layer under File Overlays › Geopackage, and the
+  imports are remembered across launches. GeoPackages in `overlays/` open
+  at launch. Importing a file that hasn't changed says "Skipped Duplicate
+  Import". The engine's GeoPackage check wanted SpatiaLite 4.2 or later
+  but compared only the minor number, so it rejected the bundled 5.1; a
+  patch compares the whole version. As in 5.5:
+  - a layer shows only when zoomed in past a level worked out from its
+    extent;
+  - a table whose name needs quoting in SQL (`my-table`) fails to import;
+  - a table row under a GeoPackage has no Go To, and deleting it does
+    nothing; delete the file's row instead.
 
 - Chat Preferences › History Preferences › Clear History, as 5.5 has it
   (`ChatPrefsFragment`). A new Chat Preferences tab in Settings asks

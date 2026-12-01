@@ -321,6 +321,50 @@ final class OverlayTreeTests: XCTestCase {
         XCTAssertEqual(OverlayTree.search("file", in: top).map(\.uid), [OverlayTree.fileOverlaysID])
     }
 
+    /// G4.2b: GeopackageMapComponent's "Geopackage" parent sits in File
+    /// Overlays, a list per file under it.
+    func testGeoPackagesSitInFileOverlaysAListPerFile() throws {
+        let gpkg = { (path: String, folder: String) in
+            FileOverlayRow(path: path, folder: folder, visible: true, childCount: 1, descendantCount: 3, bounds: nil,
+                           store: .geoPackage)
+        }
+        let lists = [
+            FileOverlayList(type: "gpkg", title: "roads.gpkg", icon: OverlayTree.drawable("gpkg"),
+                            rows: [gpkg("/atak/roads.gpkg", "primary"), gpkg("/atak/roads.gpkg", "minor")],
+                            geoPackage: "/atak/roads.gpkg"),
+            FileOverlayList(type: "gpkg", title: "Area.gpkg", icon: nil, rows: [gpkg("/atak/Area.gpkg", "zone")],
+                            geoPackage: "/atak/Area.gpkg"),
+            FileOverlayList(type: "gpkg", title: "empty.gpkg", icon: nil, rows: [], geoPackage: "/atak/empty.gpkg"),
+        ]
+        let top = OverlayTree.build([], files: files, geoPackages: lists)
+        let fileOverlays = try XCTUnwrap(top.first { $0.uid == OverlayTree.fileOverlaysID })
+        XCTAssertEqual(fileOverlays.children?.map(\.title), ["Geopackage", "KML"], "by title, beside the sources")
+        let parent = try XCTUnwrap(fileOverlays.children?.first)
+        XCTAssertEqual(parent.uid, "Geopackage")
+        XCTAssertEqual(parent.icon, OverlayTree.drawable("gpkg"))
+        XCTAssertEqual(parent.children?.map(\.title), ["Area.gpkg", "roads.gpkg"], "an empty file's list hides")
+        let roads = try XCTUnwrap(parent.children?.last)
+        XCTAssertEqual(roads.uid, "file:///atak/roads.gpkg::null", "the store's URI and no type filter")
+        XCTAssertEqual(roads.geoPackage, "/atak/roads.gpkg")
+        XCTAssertNil(roads.fileSource)
+        XCTAssertEqual(roads.children?.map(\.title), ["minor", "primary"])
+        XCTAssertEqual(roads.countText, "2 Items (6 including sub-items)")
+        XCTAssertEqual(roads.children?.first?.file?.store, .geoPackage)
+    }
+
+    func testNoGeoPackagesNoGeopackageList() throws {
+        let top = OverlayTree.build([], files: files, geoPackages: [
+            FileOverlayList(type: "gpkg", title: "a.gpkg", icon: nil, rows: [], geoPackage: "/atak/a.gpkg"),
+        ])
+        let fileOverlays = try XCTUnwrap(top.first { $0.uid == OverlayTree.fileOverlaysID })
+        XCTAssertEqual(fileOverlays.children?.map(\.title), ["KML"])
+        XCTAssertFalse(OverlayTree.build([], geoPackages: [
+            FileOverlayList(type: "gpkg", title: "a.gpkg", icon: nil, rows: [fileRow("/atak/a.gpkg", "x")],
+                            geoPackage: "/atak/a.gpkg"),
+        ], filters: .init(author: "me")).contains { $0.uid == OverlayTree.fileOverlaysID },
+                       "Self-Authored drops a GeoPackage's rows too")
+    }
+
     func testARowsTitleKeepsTheSlashAfterTheLastOne() {
         XCTAssertEqual(fileRow("/o/a.kml", "a.kml").title, "a.kml")
         XCTAssertEqual(fileRow("/o/a.kml", "x/y").title, "/y", "FeatureSetHierarchyListItem.getTitle keeps the '/'")

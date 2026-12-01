@@ -1,0 +1,4 @@
+{"type": "FeatureCollection",
+ "features": [{"type": "Feature",
+               "properties": {"name": "G4.2b line"},
+               "geometry": {"type": "LineString", "coordinates": [[-122.4462, 37.7948], [-122.4438, 37.7952]]}}]}

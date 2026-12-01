@@ -522,6 +522,16 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/ogr-families.sh dev/g2/build/ogr-families
 
+      - name: Draw GeoPackages in their own layers (dev/g4/test/geopackage.sh)
+        # G4.2b's gate: a GeoPackage, 5.5's GeoPackageImporter's own layer
+        # and import catalog, draws from overlays/, when imported and after a
+        # relaunch; a second import is ignored; hidden or deleted, it goes,
+        # and a deleted one stays gone. A table name that needs quoting
+        # fails to import, as in 5.5. The checks must fail with nothing
+        # imported and after the delete
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/geopackage.sh dev/g2/build/geopackage
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →
@@ -622,6 +632,7 @@ jobs:
             dev/g2/build/render-visibility.png
             dev/g2/build/render-overlay-store.png
             dev/g2/build/ogr-families/
+            dev/g2/build/geopackage/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

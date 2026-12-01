@@ -68,6 +68,8 @@ public final class EngineBridge {
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
     private let midOgrDriverName: jmethodID
+    private let midImportGeoPackage, midDeleteGeoPackage, midSetGeoPackageVisible: jmethodID
+    private let midGeoPackageResults, midGeoPackageRoots, midGeoPackageBounds: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -109,6 +111,13 @@ public final class EngineBridge {
         midOverlayResults = try jni.staticMethod(cls, "overlayResults", "()[Ljava/lang/String;")
         midOverlayRoots = try jni.staticMethod(cls, "overlayRoots", "(DDDD)[Ljava/lang/String;")
         midOgrDriverName = try jni.staticMethod(cls, "ogrDriverName", "(Ljava/lang/String;)Ljava/lang/String;")
+        midImportGeoPackage = try jni.staticMethod(cls, "importGeoPackage", "(Ljava/lang/String;Z)V")
+        midDeleteGeoPackage = try jni.staticMethod(cls, "deleteGeoPackage", "(Ljava/lang/String;)V")
+        midSetGeoPackageVisible = try jni.staticMethod(cls, "setGeoPackageVisible",
+                                                       "(Ljava/lang/String;Ljava/lang/String;Z)V")
+        midGeoPackageResults = try jni.staticMethod(cls, "geoPackageResults", "()[Ljava/lang/String;")
+        midGeoPackageRoots = try jni.staticMethod(cls, "geoPackageRoots", "(DDDD)[Ljava/lang/String;")
+        midGeoPackageBounds = try jni.staticMethod(cls, "geoPackageBounds", "(Ljava/lang/String;)Ljava/lang/String;")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -423,6 +432,76 @@ public final class EngineBridge {
         call {
             guard let flat = try jni.callStaticStrings(cls, midOverlays) else { return nil }
             return stride(from: 0, to: flat.count - 1, by: 2).map { (flat[$0], flat[$0 + 1]) }
+        }
+    }
+
+    /// Import a GeoPackage into its own layer (G4.2b): 5.5's
+    /// GeoPackageImporter.importData; `hide` hides it afterwards.
+    /// `geoPackageResults()` says how it went.
+    public func importGeoPackage(path: String, hide: Bool) {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = jp; a[1].z = jboolean(hide ? JNI_TRUE : JNI_FALSE)
+            try jni.callStaticVoid(cls, midImportGeoPackage, a)
+        }
+    }
+
+    /// Drop a GeoPackage's layer and catalog row (G4.2b).
+    public func deleteGeoPackage(path: String) {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = jp
+            try jni.callStaticVoid(cls, midDeleteGeoPackage, a)
+        }
+    }
+
+    /// Show or hide a GeoPackage's root folder, or the whole file with no
+    /// folder (G4.2b: the File Overlays eye).
+    public func setGeoPackageVisible(path: String, root: String?, visible: Bool) {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jr = try root.map { try jni.newString($0) }
+            defer { if let jr { jni.deleteLocalRef(jr) } }
+            var a = [jvalue](repeating: jvalue(), count: 3)
+            a[0].l = jp; a[1].l = jr; a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
+            try jni.callStaticVoid(cls, midSetGeoPackageVisible, a)
+        }
+    }
+
+    /// The GeoPackage imports done since the last call (G4.2b): the file,
+    /// and "SUCCESS", "IGNORE" or "FAILURE".
+    public func geoPackageResults() -> [(path: String, result: String)] {
+        call {
+            let flat = try jni.callStaticStrings(cls, midGeoPackageResults) ?? []
+            return stride(from: 0, to: flat.count - flat.count % 2, by: 2).map { (flat[$0], flat[$0 + 1]) }
+        }
+    }
+
+    /// The "Geopackage" rows (G4.2b), eight fields each, as overlayRoots';
+    /// nil until the layers open.
+    public func geoPackageRoots(box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
+        call {
+            var a = [jvalue](repeating: jvalue(), count: 4)
+            a[0].d = box?.west ?? .nan; a[1].d = box?.south ?? .nan
+            a[2].d = box?.east ?? .nan; a[3].d = box?.north ?? .nan
+            return try jni.callStaticStrings(cls, midGeoPackageRoots, a)
+        }
+    }
+
+    /// A GeoPackage's content handler bounds, "minX,minY,maxX,maxY"; nil
+    /// with none (G4.2b).
+    public func geoPackageBounds(path: String) -> String? {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = jp
+            return try jni.callStaticString(cls, midGeoPackageBounds, a)
         }
     }
 

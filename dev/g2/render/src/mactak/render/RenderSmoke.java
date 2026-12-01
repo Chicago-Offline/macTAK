@@ -779,7 +779,8 @@ public final class RenderSmoke {
     /**
      * {@code --print-tree}: the file's rows, every folder opened, one line
      * each, indented by depth: "folder NAME shown|hidden CHILD/DESCENDANT"
-     * or "feature NAME shown|hidden|- point|shape".
+     * or "feature NAME shown|hidden|- point|shape [icon URI [(WxH)]]", a
+     * zip:// icon with its size as the Overlay Manager reads it.
      */
     private static void printTree(OverlayStore o, File file) {
         final String[] r = o.roots();
@@ -803,8 +804,22 @@ public final class RenderSmoke {
             } else {
                 System.out.println("render-smoke: tree " + file.getName() + ": " + indent + "feature " + c[i + 1]
                         + ("1".equals(c[i + 3]) ? " shown" : "0".equals(c[i + 3]) ? " hidden" : " -")
-                        + ("1".equals(c[i + 6]) ? " point" : " shape"));
+                        + ("1".equals(c[i + 6]) ? " point" : " shape")
+                        + (c[i + 4].isEmpty() ? "" : " icon " + c[i + 4] + zipIconSize(c[i + 4])));
             }
+        }
+    }
+
+    /** For a zip:// icon, what EngineBridge.zipEntry reads of it: " (WxH)", or " (unreadable)"; else "". */
+    private static String zipIconSize(String uri) {
+        if (!uri.startsWith("zip:")) return "";
+        final byte[] bytes = mactak.engine.EngineBridge.zipEntry(uri);
+        try {
+            final java.awt.image.BufferedImage image = bytes == null ? null
+                    : javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+            return image == null ? " (unreadable)" : " (" + image.getWidth() + "x" + image.getHeight() + ")";
+        } catch (IOException e) {
+            return " (unreadable)";
         }
     }
 

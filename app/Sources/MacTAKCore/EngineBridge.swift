@@ -64,7 +64,7 @@ public final class EngineBridge {
     private let midSymbolPng, midCanRenderSymbol: jmethodID
     private let midPutMarker, midRemoveMarker, midMarkersReady, midSelfIconUri: jmethodID
     private let midPutLine, midGroundAt, midMarkerAt, midAltitudeSource: jmethodID
-    private let midViewState, midAsset, midGoTo: jmethodID
+    private let midViewState, midAsset, midGoTo, midZipEntry: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
     private let midOgrDriverName: jmethodID
@@ -104,6 +104,7 @@ public final class EngineBridge {
         midAltitudeSource = try jni.staticMethod(cls, "altitudeSource", "(DD)Ljava/lang/String;")
         midViewState = try jni.staticMethod(cls, "viewState", "()[D")
         midAsset = try jni.staticMethod(cls, "asset", "(Ljava/lang/String;)[B")
+        midZipEntry = try jni.staticMethod(cls, "zipEntry", "(Ljava/lang/String;)[B")
         midGoTo = try jni.staticMethod(cls, "goTo", "([DDZZ)V")
         midAddOverlay = try jni.staticMethod(cls, "addOverlay", "(Ljava/lang/String;Ljava/lang/String;)V")
         midRemoveOverlay = try jni.staticMethod(cls, "removeOverlay", "(Ljava/lang/String;)V")
@@ -326,6 +327,18 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 1)
             a[0].l = js
             return try jni.callStaticBytes(cls, midAsset, a)
+        }
+    }
+
+    /// A `zip://ARCHIVE!/ENTRY` icon's bytes, as 5.5's bitmap loader reads
+    /// one (G4.2c1: a KMZ's own icons); nil when it can't be read.
+    public func zipEntry(_ uri: String) -> [UInt8]? {
+        call {
+            let js = try jni.newString(uri)
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = js
+            return try jni.callStaticBytes(cls, midZipEntry, a)
         }
     }
 

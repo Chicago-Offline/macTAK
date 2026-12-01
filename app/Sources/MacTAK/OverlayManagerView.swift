@@ -541,6 +541,10 @@ final class IconCache {
         if uri.hasPrefix("asset://") {
             bytes = host.asset(String(uri.dropFirst("asset://".count)))
             if bytes == nil, host.state != .running { return nil }   // not cached: ask again once the map runs
+        } else if uri.hasPrefix("zip:") {
+            // getUriBitmap's zip scheme, through the bitmap loader (a KMZ's own icons)
+            bytes = host.zipEntry(uri)
+            if bytes == nil, host.state != .running { return nil }   // not cached: ask again once the map runs
         } else if uri.hasPrefix("/") || uri.hasPrefix("file:") {
             // getUriBitmap's last resort: a file
             let path = uri.hasPrefix("file:") ? URL(string: uri)?.path : uri

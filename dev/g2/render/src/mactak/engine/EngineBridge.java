@@ -111,6 +111,40 @@ public final class EngineBridge {
     /** An asset's bytes ("icons/x.png" for asset://icons/x.png), or null (G3.11b: the Overlay Manager's icons). */
     public static byte[] asset(String path) { return WindowApp.asset(path); }
 
+    /** The most of a zip entry {@link #zipEntry} reads. */
+    static final int ZIP_ENTRY_LIMIT = 4 << 20;
+
+    /**
+     * A zip entry's bytes, for a {@code zip://ARCHIVE!/ENTRY} icon URI (G4.2c1:
+     * a KMZ's own icons in the Overlay Manager's feature rows), as 5.5's
+     * {@code GLBitmapLoader.ZipBitmapLoaderSpi.openStream} reads one: the
+     * URI's path split at its '!', the entry after "!/". Null when it isn't
+     * such a URI, the archive or entry isn't there, or it is over
+     * {@link #ZIP_ENTRY_LIMIT}. Local files only: nothing is fetched.
+     */
+    public static byte[] zipEntry(String uri) {
+        if (uri == null || !uri.startsWith("zip:")) return null;
+        String path;
+        try {
+            path = new java.net.URI(uri).getPath();
+        } catch (java.net.URISyntaxException e) {
+            path = uri.substring(uri.startsWith("zip://") ? "zip://".length() : "zip:".length());
+        }
+        if (path == null) return null;
+        final int bang = path.indexOf('!');
+        if (bang < 0 || path.length() < bang + 2) return null;
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(path.substring(0, bang))) {
+            final java.util.zip.ZipEntry entry = zip.getEntry(path.substring(bang + 2));
+            if (entry == null || entry.getSize() > ZIP_ENTRY_LIMIT) return null;
+            try (java.io.InputStream in = zip.getInputStream(entry)) {
+                final byte[] bytes = in.readNBytes(ZIP_ENTRY_LIMIT + 1);
+                return bytes.length > ZIP_ENTRY_LIMIT ? null : bytes;
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** The marker within {@code radius} pixels of a pixel (upper-left origin), or null. */
     public static String markerAt(float x, float y, float radius) { return WindowApp.markerAt(x, y, radius); }
 

@@ -1128,8 +1128,9 @@ the kernel's `Utils.isFeatureVisible`, and the click in
   `setOverlayFeatureVisible`, `deleteOverlayFeature`, `geoPackageChildren`,
   `findGeoPackageFeatures`. `setOverlayVisible` and `setGeoPackageVisible`
   take a trail (`String[]`) instead of a root folder.
-- `RenderSmoke`: `--print-tree`, `--find-features`, `--hide-feature`,
-  `--delete-feature`.
+- `EngineBridge.zipEntry`: a `zip://` icon's bytes, for the rows' icons.
+- `RenderSmoke`: `--print-tree` (with each feature's icon, and a zip icon's
+  size), `--find-features`, `--hide-feature`, `--delete-feature`.
 
 **The app** (`MacTAKCot`, `MacTAKComms`, `MacTAK`):
 
@@ -1175,8 +1176,12 @@ the kernel's `Utils.isFeatureVisible`, and the click in
 **How macTAK does it** (the same rows, built differently): 5.5 reads a
 row's features in windows of 100 as the list scrolls (up to 500 kept);
 macTAK reads them all when the row opens, and again on each refresh while
-it is open. An icon 5.5 loads over HTTP or from a zip (KMZ) through its
-bitmap loader shows nothing here yet; asset, base64 and file icons show.
+it is open. A KMZ's own icon (`zip://KMZ!/ENTRY`) is read by the engine
+(`EngineBridge.zipEntry`) as 5.5's `ZipBitmapLoaderSpi` reads it: the
+path split at its `!`, the entry after `!/`, local files only. An icon 5.5
+loads over HTTP through its bitmap loader shows nothing here yet: whether
+the rows may fetch it (#167's rule) is left for c2, whose details show the
+same icons. Asset, base64 and file icons show.
 
 **Gate:**
 
@@ -1186,7 +1191,8 @@ bitmap loader shows nothing here yet; asset, base64 and file icons show.
   trail's, and a relaunch keeps it hidden in the map and the rows; Green
   path's delete takes its pixels and it stays gone after a relaunch. The
   hidden check fails when another feature is hidden, the deleted check
-  when the name isn't in the store.
+  when the name isn't in the store. A KMZ's own icon reads as a 16x16
+  image for its row, and an entry the KMZ doesn't hold doesn't.
 - `OverlayTreeTests` (+5): an open row's order and nodes, a feature with
   no icon, the search asking each File Overlays list, distance from a
   feature's centre, a feature's centre. `FeatureRowsTests` (6): only open

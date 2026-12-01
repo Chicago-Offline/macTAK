@@ -115,6 +115,13 @@ final class EngineHost: ObservableObject {
         return engine?.asset(path)
     }
 
+    /// A KMZ's own icon, `zip://ARCHIVE!/ENTRY` (G4.2c1); nil until the
+    /// map runs.
+    func zipEntry(_ uri: String) -> [UInt8]? {
+        guard state == .running else { return nil }
+        return engine?.zipEntry(uri)
+    }
+
     /// Where the altitude at a place comes from; nil until the map runs.
     func altitudeSource(at p: CotPoint) -> String? {
         guard state == .running else { return nil }

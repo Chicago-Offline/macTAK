@@ -18,6 +18,8 @@
 #   relaunch  the store keeps Red road hidden, and its row says so
 #   delete    Green path leaves the store: its pixels go
 #   after     relaunched, it stays gone, from the map and the rows
+#   kmz-icon  a KMZ's own icon is read for its row (zip://KMZ!/ENTRY);
+#             an entry the KMZ doesn't hold can't be
 #
 # Each pixel check must fail when there is nothing to see: the hidden check
 # when the feature hidden is another one, the deleted check when the name
@@ -103,10 +105,10 @@ leg tree 0 "$A" --add-overlay "$F" --print-tree "$F" \
   --find-features trail --find-features r --find-features zzz \
   --expect-run "$RED,ff0000,30,100,96" --expect-run "$BLUE,0000ff,30,100,96"
 says tree "$T folder Roads shown 1/1"
-says tree "$T   feature Red road shown shape"
+says tree "$T   feature Red road shown shape icon android.resource://com.atakmap.app.civ/polyline"
 says tree "$T folder Trails shown 2/2"
-says tree "$T   feature Blue trail shown shape"
-says tree "$T   feature Green path shown shape"
+says tree "$T   feature Blue trail shown shape icon android.resource://com.atakmap.app.civ/polyline"
+says tree "$T   feature Green path shown shape icon android.resource://com.atakmap.app.civ/polyline"
 says search 'render-smoke: found "trail": Blue trail'
 says search 'render-smoke: found "r": Red road'
 says search 'render-smoke: found "zzz": none'
@@ -116,7 +118,7 @@ leg hide 0 "$A" --expect-run "$RED,ff0000,30,100,96" --hide-feature "Red road" \
   --expect-hidden-overlay-run "$RED,ff0000,0,5,96" --expect-hidden-overlay-run "$BLUE,0000ff,30,100,96"
 holds hide "render-smoke: hid feature Red road ("
 leg relaunch 0 "$A" --print-tree "$F" --expect-run "$RED,ff0000,0,5,96" --expect-run "$BLUE,0000ff,30,100,96"
-says relaunch "$T   feature Red road hidden shape"
+says relaunch "$T   feature Red road hidden shape icon android.resource://com.atakmap.app.civ/polyline"
 
 # a feature's delete: Green path leaves the store, and stays gone
 leg delete 0 "$A" --expect-run "$GREEN,00ff00,30,100,96" --delete-feature "Green path" \
@@ -124,6 +126,32 @@ leg delete 0 "$A" --expect-run "$GREEN,00ff00,30,100,96" --delete-feature "Green
 leg after-delete 0 "$A" --print-tree "$F" --expect-run "$GREEN,00ff00,0,5,96" --expect-run "$BLUE,0000ff,30,100,96"
 says after-delete "$T folder Trails shown 1/1"
 doesnt after-delete "Green path"
+
+# a KMZ's own icon (zip://KMZ!/files/red.png), read for its row as 5.5's
+# bitmap loader reads it (EngineBridge.zipEntry); a missing entry isn't
+K="$WORK/kmz"
+mkdir -p "$K/build/files" "$K/atak/overlays"
+python3 - "$K/build/files/red.png" <<'PY'
+import struct, sys, zlib
+def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+raw = b''.join(b'\x00' + b'\xff\x00\x00\xff' * 16 for _ in range(16))
+open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 16, 16, 8, 6, 0, 0, 0))
+                             + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+PY
+kml() {
+  printf '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>icons</name>'
+  printf '<Style id="s"><IconStyle><Icon><href>%s</href></Icon></IconStyle></Style>' "$1"
+  printf '<Placemark><name>Pin</name><styleUrl>#s</styleUrl><Point><coordinates>-122.445,37.795,0</coordinates></Point></Placemark>'
+  printf '</Document></kml>\n'
+}
+kml files/red.png > "$K/build/doc.kml"
+(cd "$K/build" && zip -q -r "$K/atak/overlays/icons.kmz" doc.kml files)
+kml files/gone.png > "$K/build/doc.kml"
+(cd "$K/build" && zip -q -r "$K/atak/overlays/missing.kmz" doc.kml files)
+leg kmz-icon 0 "$K/atak" --add-overlay "$K/atak/overlays/icons.kmz" --add-overlay "$K/atak/overlays/missing.kmz" \
+  --print-tree "$K/atak/overlays/icons.kmz" --print-tree "$K/atak/overlays/missing.kmz"
+holds kmz-icon "icons.kmz!/files/red.png (16x16)"
+holds kmz-icon "missing.kmz!/files/gone.png (unreadable)"
 
 # the checks must fail with nothing to see: another feature hidden, a name
 # that isn't in the store deleted

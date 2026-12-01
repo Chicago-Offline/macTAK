@@ -959,3 +959,120 @@ an `AsyncTask`, which ends the app on Android.
   checks, the GPX callback's toast, and each family imported through the
   chain to the store with its hint. `NetworkResourcesTests` adds a linked
   KMZ, sorted as `KMZ` and imported.
+
+## G4.2b as built (`g4/geopackage`)
+
+5.5's GeoPackage import, read from takkernel's
+`gov.tak.api.importfiles.GeoPackageImportResolver` and the app's
+`com.atakmap.android.gpkg` package: `GeopackageMapComponent`,
+`GeoPackageImporter` (its `Currency` and `GeoPackageImportDatabase`),
+`GeoPackageContentResolver`, `GeoPackageContentHandler` and
+`GeoPackageMapOverlay`, with `FeatureDataStoreMapOverlay`,
+`FeatureDataStoreHierarchyListItem` and `FeatureSetHierarchyListItem` for
+the rows.
+
+A GeoPackage isn't parsed into the file overlays' store. Each file is its
+own `GeoPackageFeatureDataStore2` in a `FeatureLayer3` named after the file,
+under one `MultiLayer` named "Geopackage", and the imports are kept in a
+catalog of their own, `Databases/GeoPackageImports.sqlite`.
+
+**The engine** (`dev/g2/render`, `dev/g1/patches`):
+
+- `GeoPackages` is the engine half of `GeoPackageImporter`. At start-up
+  (`initDb`, on the overlay worker) it reopens the catalogued files on a
+  pool of up to five threads, dropping any that are gone or won't open,
+  then opens each GeoPackage in `overlays/` without cataloguing it.
+  `importData` gives `SUCCESS` (new, or changed since: reopened), `IGNORE`
+  (catalogued and unchanged: same size and modification time) or
+  `FAILURE`. `deleteData` drops the layer, the catalog row and the content
+  handler. A handler's bounds are the `gpkg_contents` rows' extents
+  (`GeoPackageContentResolver.addHandler`).
+- `FeatureSetRoots` holds what `OverlayStore` did for its File Overlays
+  rows (the root folders, their visibility and counts, the field of view),
+  so a GeoPackage's store gets the same rows.
+- `EngineBridge`: `importGeoPackage`, `deleteGeoPackage`,
+  `setGeoPackageVisible`, `geoPackageResults`, `geoPackageRoots`,
+  `geoPackageBounds`.
+- `gpkg-spatialite-version.patch`: `GeoPackage.checkGeoPackageSupport`
+  wants SpatiaLite 4.2 or later but tests `major < 4 || minor < 2`, so the
+  bundled SpatiaLite 5.1.0 failed it, and every GeoPackage with it. ATAK's
+  own SpatiaLite (takthirdparty, its patch dated 2018) predates 5.0. The
+  patch compares the version as the message says. The failure then threw
+  `SQLiteException`, which the desktop's Android stubs can't construct
+  ("Stub!"); `importFile` catches either. A/B: without the patch the gate
+  fails on every leg that should draw.
+
+**The app** (`MacTAKComms`, `MacTAKCot`):
+
+- `GeoPackageImportResolver`, registered at run time
+  (`addImporterClass`), so it sorts after the TXT resolvers and before
+  KMZ.
+- `GeoPackageImporter` is the importer for `GeoPackage`,
+  `application/octet-stream`. It posts the notices, lists the files and
+  passes the eye and delete through.
+- File Overlays gets the "Geopackage" parent: a list per file, titled by
+  its name, with the file's root folders under it.
+- `FileOverlays.goTo` asks a GeoPackage's handler for a file its store
+  doesn't have, as `URIContentManager` asks each resolver. Both the
+  ZOOM_TO_FILE notice tap and `ImportFileSortedListener` go through it.
+- `SQLiteDatabase(readingOnly:)` is a read-only open with no WAL, for
+  `isGeoPackage` on someone else's file.
+
+**As 5.5, quirks included:**
+
+- The resolver's extension is `"gpkg"`, without the dot. So `xgpkg`
+  matches, `A.GPKG` sorts to `A.GPKGgpkg`, and `ImportFileTask` reports the
+  type as `PKG` (it drops the extension's first character).
+- A match is a GeoPackage by header and `gpkg_contents` alone. The
+  deprecated app resolver also wanted a features table; the kernel one
+  doesn't.
+- A file sorts into the ATAK directory itself, not `overlays/`. It goes
+  to the file-sorted listeners only, so `NotifyingImportListener` posts
+  nothing for it.
+- The notices are "Starting Import: <name>", then "Finished Import" or
+  "Skipped Duplicate Import" (green, tap to go to the file), or "Failed
+  Import" (red). ZOOM_TO_FILE goes to the file's handler whatever the
+  result. HIDE_FILE hides the whole file after the import when it has a
+  handler, so after an ignored import too.
+- A layer's visibility lives in its store, so it isn't kept across a
+  relaunch.
+- Layers are found by file name, so two files with one name share a
+  slot. `overlays/` GeoPackages aren't catalogued, so an import of one
+  adds a second layer.
+- A layer shows only below a resolution worked out from its extent
+  (`estimateDisplayThreshold`), and the engine fades it in near that
+  threshold. A flat line's extent has no height, which puts it at zoom 17,
+  about 1.19 m a pixel; the gate's line is diagonal for that reason.
+- That estimate puts the table name in its SQL unquoted, so a table such
+  as `geopackage-line` fails to open, and the import fails.
+- A GeoPackage's root rows have no GoTo, and their Delete does nothing
+  ("Failed to find group file to delete"). The row looks for its file
+  through `DataSourceDataStoreControl`, which a GeoPackage's store isn't.
+  The file's list deletes the file (`ImportReceiver.remove`: off the map
+  and the catalog, then the disk).
+- The file's list's uid is the store's URI with `::null` (no type filter).
+- The handler's bounds are `gpkg_contents`' extents in each table's own
+  coordinates, not reprojected.
+
+**How macTAK does it** (the same outcome, done differently): 5.5's
+`importData` runs synchronously on the import thread. Here the engine runs
+it on the overlay worker, and the app posts the notices and zooms when the
+result comes back (`poll`). `loadOverlays` runs on that worker too, not on
+the main thread. `isGeoPackage` runs 5.5's check through the app's SQLite,
+not the engine's `IOProvider`.
+
+**Gate:**
+
+- `dev/g4/test/geopackage.sh` (CI): `geopackage-line.geojson` as a
+  GeoPackage, a white 2-pixel line (the engine's default style), must draw
+  from `overlays/`, when imported (`SUCCESS`, with the catalog written)
+  and after a relaunch. A second import gives `IGNORE`. Hidden, it goes.
+  Deleted, it goes, and the next launch has nothing. A quoted table name
+  fails to import. The check must fail after the delete and with nothing
+  imported.
+- `GeoPackageTests` (13): the resolver's match, the read-only probe, the
+  sort and its listeners, its place among the sorters, the notices for
+  each result, zoom and hide, the lists, the eye, delete, the chain from
+  `ImportFileTask` to the engine, and `FileOverlays.goTo` reaching the
+  handler. `OverlayTreeTests` (2) cover the "Geopackage" parent and its
+  lists. `OverlayManagerTests` (1) covers the eye and delete on them.

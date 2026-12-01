@@ -39,10 +39,10 @@
 // list, where it is still found first: a later change or stop for that
 // name reaches the cancelled task, and the running one goes on. Kept.
 //
-// Not yet: 5.5 also sorts a network link's GRG and KMZ files (its
-// ImportGRGSort and ImportKMZSort); they join when those resolvers do
-// (G4.7a, G4.2a). A KMZ link is fetched and its links followed, but isn't
-// imported yet.
+// ImportNetworkLinksTask's sorters are GRG, KMZ (not strict) and KML, in
+// that order; the first that matches sorts the file in place and names the
+// resource's type after its extension ("KMZ", "KML"). GRG joins with its
+// resolver (G4.7a).
 
 import Foundation
 
@@ -348,7 +348,18 @@ public final class KMLNetworkLinkDownloader: NetworkLinkDownloader {
         return out
     }
 
-    /// ImportNetworkLinksTask: import the folder's KML where it is.
+    /// The legacy ImportKMLSort, validating the extension: a ".kml" whose
+    /// first 2048 characters are KML.
+    private static func isKmlFile(_ file: URL) -> Bool {
+        guard FileNames.checkExtension(file, "kml"), let probe = try? FileHandle(forReadingFrom: file) else {
+            return false
+        }
+        defer { try? probe.close() }
+        guard let head = try? probe.read(upToCount: ImportKMLResolver.probeCharacters * 4) else { return false }
+        return ImportKMLResolver.isKml(head)
+    }
+
+    /// ImportNetworkLinksTask: import the folder's KML and KMZ where they are.
     private func importLinks(_ resource: RemoteResource, dir: URL, id: String, show: Bool) {
         guard let resources else { return }
         let fm = FileManager.default
@@ -363,13 +374,18 @@ public final class KMLNetworkLinkDownloader: NetworkLinkDownloader {
             return
         }
         var sorted = 0
+        let kmz = ImportKMZResolver(displayName: "KMZ File", destinationDir: nil, strict: false,
+                                    ogrDriverName: resources.resolvers?.ogrDriverName)
         for file in names.map({ dir.appendingPathComponent($0) }) {
-            // the sorters (just KML here; GRG and KMZ when ported)
-            guard FileNames.checkExtension(file, "kml"),
-                  let probe = try? FileHandle(forReadingFrom: file),
-                  let head = try? probe.read(upToCount: ImportKMLResolver.probeCharacters * 4),
-                  ImportKMLResolver.isKml(head) else { continue }
-            try? probe.close()
+            // the sorters: GRG (G4.7a), KMZ, then KML; the first match sorts
+            let type: String, mime: String
+            if kmz.match(file) {
+                (type, mime) = ("KMZ", SpatialDbContentSource.kmzMimeType)
+            } else if Self.isKmlFile(file) {
+                (type, mime) = ("KML", ImportKMLResolver.mimeTypeKML)
+            } else {
+                continue
+            }
             let md5 = ImportFileTask.md5(file)
             let name = FileNames.stripExtension(file.lastPathComponent)
             let res: RemoteResource?
@@ -383,13 +399,13 @@ public final class KMLNetworkLinkDownloader: NetworkLinkDownloader {
                 NSLog("ImportNetworkLinksTask: Unknown resource with name: \(name)")
                 continue
             }
-            res.setType("KML")
+            res.setType(type)
             res.localPath = file.path
             res.md5 = md5
             let modified = (try? fm.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? Date()
             res.lastRefreshed = Int64(modified.timeIntervalSince1970 * 1000)
             // the legacy sorter, in place: ImportReceiver's import, no flags
-            resources.importInPlace(file)
+            resources.importInPlace(file, mime: mime)
             sorted += 1
             if resource.refreshSeconds > 0 { beginNetworkLinkRefresh(file) }
         }

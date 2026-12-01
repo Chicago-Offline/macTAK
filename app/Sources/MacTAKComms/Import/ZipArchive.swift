@@ -113,6 +113,39 @@ struct ZipArchive {
         return out
     }
 
+    /// The entry's first `count` bytes or fewer, inflated no further: what
+    /// reading the start of a ZipFile stream gives (G4.2a's shapefile
+    /// check). Unchecked: the CRC covers the whole entry.
+    func prefix(of entry: Entry, count: Int) throws -> Data {
+        let header = entry.localHeaderOffset
+        guard header + 30 <= data.count, Self.u32(data, header) == Self.localHeader else {
+            throw ZipError("\(entry.name): malformed local header")
+        }
+        let start = header + 30 + Int(Self.u16(data, header + 26)) + Int(Self.u16(data, header + 28))
+        guard start + entry.compressedSize <= data.count else {
+            throw ZipError("\(entry.name) runs past the end of the archive")
+        }
+        let raw = data.subdata(in: (data.startIndex + start)..<(data.startIndex + start + entry.compressedSize))
+        let wanted = min(count, entry.size)
+        switch entry.method {
+        case Self.stored:
+            return raw.prefix(wanted)
+        case Self.deflated:
+            guard wanted > 0, !raw.isEmpty else { return Data() }
+            var out = Data(count: wanted)
+            let written = out.withUnsafeMutableBytes { dst in
+                raw.withUnsafeBytes { src in
+                    compression_decode_buffer(dst.bindMemory(to: UInt8.self).baseAddress!, wanted,
+                                              src.bindMemory(to: UInt8.self).baseAddress!, raw.count,
+                                              nil, COMPRESSION_ZLIB)
+                }
+            }
+            return out.prefix(written)
+        default:
+            throw ZipError("\(entry.name): compression method \(entry.method) is not supported")
+        }
+    }
+
     // MARK: - details
 
     /// Inflates into a buffer one byte larger than the declared size, so an

@@ -67,6 +67,7 @@ public final class EngineBridge {
     private let midViewState, midAsset, midGoTo: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
+    private let midOgrDriverName: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -107,6 +108,7 @@ public final class EngineBridge {
         midSetOverlayVisible = try jni.staticMethod(cls, "setOverlayVisible", "(Ljava/lang/String;Ljava/lang/String;Z)V")
         midOverlayResults = try jni.staticMethod(cls, "overlayResults", "()[Ljava/lang/String;")
         midOverlayRoots = try jni.staticMethod(cls, "overlayRoots", "(DDDD)[Ljava/lang/String;")
+        midOgrDriverName = try jni.staticMethod(cls, "ogrDriverName", "(Ljava/lang/String;)Ljava/lang/String;")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -322,6 +324,18 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 3)
             a[0].f = jfloat(x); a[1].f = jfloat(y); a[2].f = jfloat(radius)
             return try jni.callStaticString(cls, midMarkerAt, a)
+        }
+    }
+
+    /// ogr.Open(path)'s driver name, or nil when OGR can't open it: the KMZ
+    /// resolver's last check (G4.2a).
+    public func ogrDriverName(path: String) -> String? {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = jp
+            return try jni.callStaticString(cls, midOgrDriverName, a)
         }
     }
 

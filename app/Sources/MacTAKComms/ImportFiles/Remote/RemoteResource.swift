@@ -382,6 +382,21 @@ enum FileNames {
         return kept.hasPrefix("/") ? "" : kept
     }
 
+    /// sanitizeWithSpacesAndSlashes's characters: '/' kept, '%' not.
+    private static let badInPath = try! NSRegularExpression(pattern: "[^-_./ $#:@+=&',\\p{L}\\p{N}()\\]\\[]")
+
+    /// sanitizeWithSpacesAndSlashes: trimmed, characters outside its set
+    /// and ".." removed; a path starting with '/' (not in 5.5's whitelist
+    /// of Android roots) is emptied.
+    static func sanitizeWithSpacesAndSlashes(_ s: String) -> String {
+        guard !s.isEmpty else { return s }
+        let trimmed = s.trimmingCharacters(in: CharacterSet(charactersIn: Unicode.Scalar(0)...Unicode.Scalar(0x20)))
+        let range = NSRange(trimmed.startIndex..., in: trimmed)
+        let kept = badInPath.stringByReplacingMatches(in: trimmed, range: range, withTemplate: "")
+            .replacingOccurrences(of: "..", with: "")
+        return kept.hasPrefix("/") ? "" : kept
+    }
+
     /// sanitizeURL: spaces, '#' and brackets percent-encoded.
     static func sanitizeURL(_ url: String) -> String {
         guard !url.isEmpty else { return url }

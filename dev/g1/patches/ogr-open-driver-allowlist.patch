@@ -1,6 +1,6 @@
 --- a/tmp/takeng-src/cpp/formats/ogr/OGR_Content2.cpp
 +++ b/tmp/takeng-src/cpp/formats/ogr/OGR_Content2.cpp
-@@ -206,10 +206,19 @@
+@@ -206,10 +206,34 @@
          openPath = strm.str().c_str();
      }
  
@@ -10,14 +10,29 @@
 +    // an OGR VRT's /vsicurl/ source, a GML file's WFS schemaLocation (GDAL
 +    // downloads it by default). Opening a layer then reached the network,
 +    // or another local file, and the GML driver wrote a .gfs beside it.
++    //
++    // GML is one of 5.5's formats (issue 168): a .gml path, alone or in a
++    // zip, goes to the GML driver only, with its schema download, xlink
++    // resolution and .gfs writing turned off. Those are open options only
++    // the GML driver takes, so they go to that open alone.
 +    static const char *const allowedDrivers[] = {
-+        "GeoJSON", "GPKG", "KML", "LIBKML", "ESRI Shapefile", "GPX", "FlatGeobuf", nullptr
++        "GeoJSON", "GPKG", "KML", "LIBKML", "ESRI Shapefile", "GPX", nullptr
 +    };
++    static const char *const gmlDriver[] = { "GML", nullptr };
++    const char *extension = strrchr(filePath, '.');
++    const bool isGml = extension && !TAK::Engine::Port::String_strcasecmp(extension, ".gml");
++    CPLStringList gmlOpenOptions(CSLDuplicate(openOptions), TRUE);
++    if (isGml) {
++        gmlOpenOptions.SetNameValue("DOWNLOAD_SCHEMA", "NO");
++        gmlOpenOptions.SetNameValue("SKIP_RESOLVE_ELEMS", "ALL");
++        gmlOpenOptions.SetNameValue("WRITE_GFS", "NO");
++    }
      dataSource = GDAL_DatasetPtr(static_cast<GDALDataset*>
                                   (GDALOpenEx(openPath,
                                               GDAL_OF_VECTOR | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR | GDAL_OF_INTERNAL,
 -                                             nullptr, openOptions, nullptr)),
-+                                             allowedDrivers, openOptions, nullptr)),
++                                             isGml ? gmlDriver : allowedDrivers,
++                                             isGml ? gmlOpenOptions.List() : openOptions, nullptr)),
                                   [](GDALDataset* ds)
                                   {
                                       GDALClose(static_cast<GDALDatasetH>(ds));

@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- G4.2a's GPX fixture (dev/g4/test/ogr-families.sh): overlay-line.kml's
+     line as a track. GPX has no style the engine reads, so it draws in the
+     engine's default colour for it (DefaultDriverDefinition2's cycle: blue
+     for this file in a fresh process). -->
+<gpx version="1.1" creator="macTAK G4.2a" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>G4.2a line</name>
+    <trkseg>
+      <trkpt lat="37.795" lon="-122.4462"></trkpt>
+      <trkpt lat="37.795" lon="-122.4438"></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

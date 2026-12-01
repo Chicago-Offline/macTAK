@@ -172,6 +172,13 @@ final class EngineHost: ObservableObject {
     }
 
     /// The engine, once the map runs and takes markers (G3.7b); nil before.
+    /// ogr.Open(path)'s driver name, for the KMZ resolver (G4.2a); nil
+    /// until the engine runs, as when OGR can't open the path.
+    func ogrDriverName(_ path: String) -> String? {
+        guard state == .running, let engine else { return nil }
+        return engine.ogrDriverName(path: path)
+    }
+
     var markerEngine: EngineBridge? {
         guard state == .running, let engine, engine.markersReady else { return nil }
         return engine

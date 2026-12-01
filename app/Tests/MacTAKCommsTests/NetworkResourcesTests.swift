@@ -340,6 +340,36 @@ final class NetworkResourcesTests: XCTestCase {
         w.resources.onShutDown()
     }
 
+    func testAKmzLinkIsSortedAsKmzAndImported() async throws {
+        // G4.2a: ImportNetworkLinksTask's KMZ sorter (not strict) takes it
+        // before the KML one, and names the resource's type after it
+        var kmz = ZipWriter()
+        kmz.add("doc.kml", "<kml><Document><Placemark><Point><coordinates>1,2</coordinates></Point>"
+            + "</Placemark></Document></kml>")
+        let child = server.url("/child.kmz")
+        server.route("/top.kml", .init(contentType: "application/vnd.google-earth.kml+xml", body: Data("""
+            <kml><Document><NetworkLink><name>Child</name><Link><href>\(child)</href></Link></NetworkLink>
+            </Document></kml>
+            """.utf8)))
+        server.route("/child.kmz", .init(contentType: "application/vnd.google-earth.kmz", body: kmz.archive()))
+        let w = try await world()
+        let opened = OpenedPaths()
+        w.resolvers.ogrDriverName = { opened.add($0); return "LIBKML" }
+        let r = RemoteResource(name: "Top", type: "KML", url: server.url("/top.kml"))
+        XCTAssertTrue(w.resources.addResource(r))
+        w.resources.download(r, showNotifications: false)
+
+        let folder = dir.appendingPathComponent("tmp/" + FileNames.nameUUID(Data(("Top" + server.url("/top.kml")).utf8)))
+        let childFile = folder.appendingPathComponent("top.kml-http--127.0.0.1\(server.port)-child.kmz").path
+        try await until { w.engine.imported.contains { $0.path == childFile } }
+        XCTAssertEqual(w.engine.imported.first { $0.path == childFile }?.hint, "ogr")
+        XCTAssertEqual(r.type, "KML", "the top file is a KML")
+        XCTAssertEqual(r.children.first?.type, "KMZ")
+        XCTAssertEqual(r.children.first?.localPath, childFile)
+        XCTAssertEqual(opened.paths, [childFile], "OGR checked the KMZ, and only it")
+        w.resources.onShutDown()
+    }
+
     // MARK: - basic auth
 
     func testALoginIsAskedOnceThenSaved() async throws {
@@ -631,4 +661,11 @@ private final class MemoryLogins: HTTPCredentialStore, @unchecked Sendable {
 private actor Asked {
     var statuses: [Int] = []
     func add(_ s: Int) { statuses.append(s) }
+}
+
+private final class OpenedPaths: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [String] = []
+    var paths: [String] { lock.withLock { list } }
+    func add(_ p: String) { lock.withLock { list.append(p) } }
 }

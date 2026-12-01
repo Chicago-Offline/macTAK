@@ -4,8 +4,9 @@
 # engine's feature stack (native OGR provider -> PersistentDataSourceFeatureDataStore2)
 # and reads the features back through FeatureDataStore2 cursors.
 #
-#   dev/g1/headless/test/layer.sh            # committed GeoJSON fixture (+ SHP/GPKG/KML
-#                                            # derived from it when ogr2ogr is on PATH)
+#   dev/g1/headless/test/layer.sh            # committed GeoJSON fixture (+ SHP/GPKG/KML/GML,
+#                                            # and zipped SHP/GML, derived from it when
+#                                            # ogr2ogr is on PATH)
 #   dev/g1/headless/test/layer.sh FILE...    # your own layer file(s), each asserted
 #                                            # at exactly 1 feature (FILE:N for N)
 #
@@ -76,6 +77,19 @@ convert_run() {   # convert_run FMT OUTFILE EXPECTED_FEATURES SRC [extra ogr2ogr
   fi
 }
 
+# A zipped leg (G4.2a): convert, zip the result's files, and open the zip
+# through 5.5's zipped provider HINT, as an imported .zip is.
+zip_run() {   # zip_run FMT DIR STEM EXT HINT EXPECTED_FEATURES SRC [extra ogr2ogr args...]
+  local fmt="$1" dir="$2" stem="$3" ext="$4" hint="$5" n="$6"; shift 6
+  mkdir -p "$dir"
+  if ogr2ogr -f "$fmt" "$dir/$stem.$ext" "$@" >/dev/null 2>&1 \
+     && (cd "$dir" && zip -q "../$stem.zip" "$stem".*); then
+    run_one "$(dirname "$dir")/$stem.zip,$hint" "$n" ferry
+  else
+    echo "[layer-test] FAIL zipped $fmt leg ($stem.zip) — leg cannot run"; rc=1
+  fi
+}
+
 if [[ $# -ge 1 ]]; then
   # FILE          asserts exactly 1 feature (sanity-check a single-feature file)
   # FILE:N        asserts exactly N features (a 5-feature file with a bare
@@ -108,8 +122,12 @@ else
     convert_run 'ESRI Shapefile' "$WORK/sf-points-utm10n.shp" 3 "$FIXTURE" \
       -where "kind = 'poi'" -t_srs EPSG:32610
     convert_run GPKG "$WORK/sf-landmarks-3857.gpkg" "$FIXTURE_FEATURES" "$FIXTURE" -t_srs EPSG:3857
+    # 5.5's GML (issue 168), plain and zipped, and its zipped shapefile (G4.2a)
+    convert_run GML "$WORK/sf-landmarks.gml" "$FIXTURE_FEATURES" "$FIXTURE"
+    zip_run GML "$WORK/gml-zip" sf-landmarks-z gml gml-zipped "$FIXTURE_FEATURES" "$FIXTURE"
+    zip_run 'ESRI Shapefile' "$WORK/shp-zip" sf-points-z shp shp-zipped 3 "$FIXTURE" -where "kind = 'poi'"
   else
-    echo "[layer-test] ogr2ogr not on PATH; GPKG/KML/SHP legs skipped"
+    echo "[layer-test] ogr2ogr not on PATH; GPKG/KML/SHP/GML legs skipped"
   fi
 fi
 

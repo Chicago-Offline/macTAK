@@ -25,6 +25,7 @@ import com.atakmap.map.layer.feature.geometry.GeometryFactory;
 import com.atakmap.map.layer.feature.ogr.OgrFeatureDataSource;
 
 import mactak.headless.LayerStore;
+import mactak.headless.ZippedFeatureDataSource;
 
 /**
  * The file overlays' store (G4.1a): the engine half of 5.5's
@@ -63,6 +64,8 @@ public final class OverlayStore {
     /** Opens (or makes) the store under {@code atakDir}, as 5.5's refreshPersistedComponents does. */
     public OverlayStore(File atakDir) {
         LayerStore.registerProviders();
+        // initComponents registers the zipped providers before the store opens
+        ZippedFeatureDataSource.register();
         final File overlays = new File(atakDir, OVERLAYS);
         if (!overlays.isDirectory() && !overlays.mkdirs())
             System.err.println(TAG + ": Failure to make directory " + overlays.getAbsolutePath());

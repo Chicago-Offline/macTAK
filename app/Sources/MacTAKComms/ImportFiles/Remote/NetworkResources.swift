@@ -302,13 +302,12 @@ public final class NetworkResources: ObservableObject {
     }
 
     /// The legacy KML sorter's in-place import (ACTION_IMPORT_DATA, no flags).
-    func importInPlace(_ file: URL) {
-        guard let importer = importers?.findImporter(contentType: ImportKMLResolver.contentTypeKML,
-                                                     mime: ImportKMLResolver.mimeTypeKML) else {
+    func importInPlace(_ file: URL, mime: String = ImportKMLResolver.mimeTypeKML) {
+        guard let importer = importers?.findImporter(contentType: ImportKMLResolver.contentTypeKML, mime: mime) else {
             NSLog("ImportReceiver: failed to import \(file.path), no Importer found.")
             return
         }
-        _ = importer.importData(file, mime: ImportKMLResolver.mimeTypeKML, options: ImportOptions())
+        _ = importer.importData(file, mime: mime, options: ImportOptions())
     }
 
     /// RemoteResourceResolver's import of the rest of a link file: the KML

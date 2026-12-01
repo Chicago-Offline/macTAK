@@ -180,6 +180,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // 5.5's ImportFileSortedListener and NotifyingImportListener (G4.1c)
             resolvers.fileSortedListener = overlays.sortedListener
             resolvers.importListener = NotifyingImportListener(notifier: notices)
+            // the callbacks' toasts (G4.2a: GPXRouteCallback)
+            resolvers.toast = { [networkUI] text in
+                Task { @MainActor in networkUI.toast(text) }
+            }
+            // the KMZ resolver's ogr.Open (G4.2a): the engine is main-thread only
+            resolvers.ogrDriverName = { [weak host] path in
+                let open = { MainActor.assumeIsolated { host?.ogrDriverName(path) } }
+                return Thread.isMainThread ? open() : DispatchQueue.main.sync(execute: open)
+            }
             overlays.notifier = notices
             overlays.fit = { [host] points in host.goTo(points, altitude: nil, marker: false, point: false) }
             notices.zoomTo = { [weak overlays] path in overlays?.goTo(path: path) }

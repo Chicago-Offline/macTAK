@@ -1673,8 +1673,8 @@ export), DXF, MapInfo, TopoJSON, GeoJSONSeq or ESRIJSON.
 |---|---|---|
 | KML/KMZ, GPX, Shapefile, GPKG | keep | allowed |
 | GeoJSON | keep: ATAK 5.5 imports it | allowed. Its `crs` link fetch is blocked (§G1.27, [#167](https://github.com/matteskes/macTAK/issues/167)) |
-| FlatGeobuf | drop: no ATAK importer | still allowed until the patch changes ([#156](https://github.com/matteskes/macTAK/issues/156)) |
-| GML | add back: ATAK 5.5 imports it | refused until it opens with schema downloads and `.gfs` writing off ([#168](https://github.com/matteskes/macTAK/issues/168)) |
+| FlatGeobuf | drop: no ATAK importer | dropped in G4.2a: not built, not allowed ([#156](https://github.com/matteskes/macTAK/issues/156)) |
+| GML | add back: ATAK 5.5 imports it | allowed since G4.2a, opened by the GML driver alone with schema downloads, xlink resolution and `.gfs` writing off ([#168](https://github.com/matteskes/macTAK/issues/168)) |
 | CSV, DXF, MapInfo, TopoJSON, GeoJSONSeq, ESRIJSON | stay out | refused |
 
 Issue #156 also keeps a usability item: the refusal names the file's
@@ -2378,9 +2378,9 @@ two things, because each misses what the other catches (stock
   - MEM, which the engine creates by name (`BitmapFactory2`,
     `GriddedCoverage`);
   - the layer formats of `patches/ogr-open-driver-allowlist.patch`:
-    GeoJSON, GPKG, KML, LIBKML, ESRI Shapefile, GPX, FlatGeobuf, OGDI.
-    The two lists must change together (#156 drops FlatGeobuf, #168 brings
-    GML back).
+    GeoJSON, GPKG, KML, LIBKML, ESRI Shapefile, GPX, GML, OGDI.
+    The two lists must change together (G4.2a dropped FlatGeobuf, #156,
+    and brought GML back, #168).
 - **`CPL_VSIL_CURL_ALLOWED_FILENAME=none`** admits only a path named
   `none`, compared against the whole `/vsicurl/…` name, so every curl file
   system refuses every path: `/vsicurl`, `/vsicurl_streaming`,

@@ -32,12 +32,14 @@ namespace {
 //   images inside KMZ overlays and GeoPackage tiles: PNG, JPEG, GIF
 //   the engine's own in-memory rasters (BitmapFactory2, GriddedCoverage): MEM
 //   layer files, matching patches/ogr-open-driver-allowlist.patch:
-//     GeoJSON, GPKG, KML, LIBKML, ESRI Shapefile, GPX, FlatGeobuf, OGDI
+//     GeoJSON, GPKG, KML, LIBKML, ESRI Shapefile, GPX, GML, OGDI
+//   (5.5's formats: FlatGeobuf went, issue 156; GML came back, issue 168,
+//   opened with schema downloads and .gfs writing off)
 const char *const kAllowedDrivers[] = {
     "GTiff", "NITF", "DTED", "SRTMHGT", "JP2OpenJPEG",
     "PNG", "JPEG", "GIF",
     "MEM",
-    "GeoJSON", "GPKG", "KML", "LIBKML", "ESRI Shapefile", "GPX", "FlatGeobuf", "OGDI",
+    "GeoJSON", "GPKG", "KML", "LIBKML", "ESRI Shapefile", "GPX", "GML", "OGDI",
 };
 
 // CPL_VSIL_CURL_ALLOWED_FILENAME admits exactly one path, compared with the

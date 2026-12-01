@@ -11,7 +11,7 @@ import java.util.Locale;
  * loaded the native libraries by the time {@link #run} is called).
  *
  * <pre>
- *   atak-headless --layer FILE [--layer FILE ...] [--layer-db DIR]
+ *   atak-headless --layer FILE[,HINT] [--layer FILE[,HINT] ...] [--layer-db DIR]
  *                 [--expect-features N] [--quiet]
  * </pre>
  *
@@ -20,6 +20,11 @@ import java.util.Locale;
  * prints what the {@code FeatureDataStore2} cursors read back. Exit 0 =
  * every layer opened (and, with {@code --expect-features}, held at least N
  * features in total); 1 = failure; 2 = usage.
+ *
+ * <p>A HINT names the provider, as an import's content source does
+ * (G4.2a): "shp-zipped" or "gml-zipped" open a .zip as 5.5's zipped
+ * providers do. Those are registered here as the overlay store registers
+ * them, so the no-network canary opens zipped imports the app's way.</p>
  */
 public final class LayerCLI {
 
@@ -29,7 +34,8 @@ public final class LayerCLI {
 
     static final String USAGE =
         "usage: atak-headless --layer FILE [--layer FILE ...] [options]\n"
-      + "  --layer FILE         open an offline vector layer (GeoJSON/SHP/KML/GPX/GPKG; repeatable)\n"
+      + "  --layer FILE[,HINT]  open an offline vector layer (GeoJSON/SHP/KML/GPX/GPKG/GML; repeatable);\n"
+      + "                       HINT names the provider (ogr, shp-zipped, gml-zipped)\n"
       + "  --layer-db DIR       feature store directory (default ./atak-headless-layers)\n"
       + "  --expect-features N  exit 1 unless the --layer files yield >= N features (test hook)\n"
       + "  --quiet              summary only";
@@ -68,12 +74,15 @@ public final class LayerCLI {
         LayerStore layers = null;
         try {
             layers = new LayerStore(layerDb);
+            ZippedFeatureDataSource.register();
             if (!quiet) log("layer store %s (%d feature(s) already present)", layerDb, layers.featureCount());
             int total = 0;
-            for (String path : paths) {
-                final File f = new File(path);
+            for (String arg : paths) {
+                final int comma = arg.lastIndexOf(',');
+                final boolean hinted = comma > 0 && arg.indexOf('/', comma) < 0;
+                final File f = new File(hinted ? arg.substring(0, comma) : arg);
                 final long t = System.currentTimeMillis();
-                layers.add(f);
+                layers.add(f, hinted ? arg.substring(comma + 1) : null);
                 final int n = layers.featureCount(f);
                 total += n;
                 System.out.println(String.format(Locale.US, "layer %-28s %5d feature(s) in %d ms",

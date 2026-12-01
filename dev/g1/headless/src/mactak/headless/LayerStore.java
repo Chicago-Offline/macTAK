@@ -70,8 +70,14 @@ public final class LayerStore implements AutoCloseable {
 
     /** Parses and persists a layer file; a file already in the store is refreshed. */
     public void add(File file) throws IOException {
+        add(file, null);
+    }
+
+    /** As {@link #add(File)}, with the provider to parse a new file with (null: any). */
+    public void add(File file, String hint) throws IOException {
         if (!file.isFile()) throw new IOException("no such file: " + file);
-        final boolean ok = ds.contains(file) ? ds.update(file) : ds.add(file);
+        final boolean ok = ds.contains(file) ? ds.update(file)
+                : hint == null ? ds.add(file) : ds.add(file, hint);
         if (!ok) throw new IOException("no feature provider accepted " + file.getName());
     }
 

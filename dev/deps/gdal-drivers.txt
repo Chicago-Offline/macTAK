@@ -6,8 +6,8 @@
 # On mactak_gdal.cpp's allowlist:
 DTED
 ESRI Shapefile
-FlatGeobuf
 GIF
+GML
 GPKG
 GPX
 GTiff

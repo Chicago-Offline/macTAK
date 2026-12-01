@@ -1,0 +1,45 @@
+--- a/tmp/takeng-src/cpp/formats/ogr/OGR_Content2.cpp
++++ b/tmp/takeng-src/cpp/formats/ogr/OGR_Content2.cpp
+@@ -277,11 +277,10 @@
+
+
+ const char *OGR_Content2::getProvider() const NOTHROWS {
+-#ifdef __ANDROID__
++        // macTAK (G4.2a): "ogr", as 5.5 on Android names it. Its zipped
++        // providers (RecursiveFeatureDataSource) keep only content whose
++        // provider equals "ogr", so "OGR" dropped every zipped SHP and GML.
+         return "ogr";
+-#else
+-        return "OGR";
+-#endif
+ }
+
+
+--- a/tmp/takeng-src/cpp/feature/OGR_FeatureDataSource.h
++++ b/tmp/takeng-src/cpp/feature/OGR_FeatureDataSource.h
+@@ -45,11 +45,8 @@
+         public ://  FeatureDataSource INTERFACE
+             const char* getName() const NOTHROWS override
+             {
+-#ifdef __ANDROID__
++                // macTAK (G4.2a): "ogr", as on Android (OGR_Content2.cpp)
+                 return "ogr";
+-#else
+-                return "OGR";
+-#endif
+             }
+ 
+             Content* parseFile(const char* filePath) const override;
+--- a/tmp/takeng-src/cpp/formats/ogr/OGR_FeatureDataSource2.h
++++ b/tmp/takeng-src/cpp/formats/ogr/OGR_FeatureDataSource2.h
+@@ -44,9 +44,6 @@
+     virtual const char* getName() const NOTHROWS {
+-#ifdef __ANDROID__
++        // macTAK (G4.2a): "ogr", as on Android (OGR_Content2.cpp)
+         return "ogr";
+-#else
+-        return "OGR";
+-#endif
+     }
+ 
+     virtual Util::TAKErr parse(ContentPtr& content, const char* file) NOTHROWS;

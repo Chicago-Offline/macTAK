@@ -17,6 +17,10 @@
 # (OGR_Content2), opens each file and the listener must see none. The GML
 # driver must not have written a .gfs beside the file either.
 #
+# Imports (G4.2a): the GML file is 5.5's again (issue 168), so it must
+# open, and a zipped copy goes through 5.5's "gml-zipped" provider, as an
+# imported .zip does. Neither may make a request.
+#
 # PASS = the control fetched and the engine did not. Without
 # patches/ogr-open-driver-allowlist.patch the engine fetches the first two;
 # without keepOffline()'s refusing HTTP callback (jni-extra/mactak_gdal.cpp)
@@ -57,7 +61,7 @@ write_hostile() {
 <wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:x="http://example.com/x"
     xsi:schemaLocation="http://example.com/x $BASE/wfs?SERVICE=WFS&amp;VERSION=1.0.0&amp;REQUEST=DescribeFeatureType&amp;TYPENAME=x:t">
-  <gml:featureMember><x:t><x:name>a</x:name></x:t></gml:featureMember>
+  <gml:featureMember><x:t><x:name>a</x:name><x:geom><gml:Point srsName="EPSG:4326"><gml:coordinates>-122.4,37.8</gml:coordinates></gml:Point></x:geom></x:t></gml:featureMember>
 </wfs:FeatureCollection>
 GML
   cat > "$1/hostile.geojson" <<GEOJSON
@@ -69,6 +73,8 @@ GEOJSON
 }
 
 HOSTILE=(hostile.vrt hostile.gml hostile.geojson)
+# the engine legs: each file, then the zipped GML as an import parses it
+ENGINE=("${HOSTILE[@]}" "hostile-gml.zip,gml-zipped")
 
 requests() { wc -l < "$HITS" | tr -d ' '; }
 rc=0
@@ -85,16 +91,23 @@ if command -v ogrinfo >/dev/null 2>&1; then
       echo "[gdal-network] FAIL control: ogrinfo $f made no request, so this run proves nothing"; rc=1
     fi
   done
+  # and the .gfs check below can fail: stock GDAL writes one
+  if [[ -e "$WORK/control/hostile.gfs" ]]; then
+    echo "[gdal-network] ok   control: ogrinfo wrote hostile.gfs beside hostile.gml"
+  else
+    echo "[gdal-network] FAIL control: ogrinfo wrote no hostile.gfs, so the .gfs check proves nothing"; rc=1
+  fi
 else
   echo "[gdal-network] (note) ogrinfo not on PATH; control skipped"
 fi
 
 # --- the engine's import path must not --------------------------------------
 write_hostile "$WORK/engine"
-for f in "${HOSTILE[@]}"; do
+(cd "$WORK/engine" && zip -q hostile-gml.zip hostile.gml)
+for f in "${ENGINE[@]}"; do
   before="$(requests)" ec=0
-  log="$WORK/$f.log"
-  "$CLI" --layer "$WORK/engine/$f" --layer-db "$WORK/db-$f" > "$log" 2>&1 || ec=$?
+  log="$WORK/${f%%,*}.log"
+  "$CLI" --layer "$WORK/engine/$f" --layer-db "$WORK/db-${f%%,*}" > "$log" 2>&1 || ec=$?
   if (( ec > 128 )); then
     echo "[gdal-network] FAIL $f: atak-headless died (exit $ec)"; rc=1
     sed 's/^/    /' "$log"
@@ -102,7 +115,15 @@ for f in "${HOSTILE[@]}"; do
     echo "[gdal-network] FAIL $f: opening it reached the network:"; rc=1
     tail -n +"$(( before + 1 ))" "$HITS" | sed 's/^/    /'
   else
-    echo "[gdal-network] ok   $f: refused without a request (exit $ec)"
+    echo "[gdal-network] ok   $f: no request (exit $ec)"
+  fi
+done
+# GML is allowed now: both GML legs must have read the feature, or they
+# proved nothing
+for f in hostile.gml hostile-gml.zip; do
+  if ! grep -qE "layer $f +[1-9][0-9]* feature" "$WORK/$f.log"; then
+    echo "[gdal-network] FAIL $f: the engine didn't open it, so the leg proves nothing:"; rc=1
+    sed 's/^/    /' "$WORK/$f.log"
   fi
 done
 if [[ -e "$WORK/engine/hostile.gfs" ]]; then

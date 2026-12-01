@@ -1,0 +1,17 @@
+--- a/tmp/takeng-src/java/com/atakmap/map/gpkg/GeoPackage.java
++++ b/tmp/takeng-src/java/com/atakmap/map/gpkg/GeoPackage.java
+@@ -144,8 +144,12 @@
+ 
+         try
+         {
+-            if (SpatiaLiteDB.getMajorVersion(geoDB) < 4
+-                    || SpatiaLiteDB.getMinorVersion(geoDB) < 2)
++            // macTAK (G4.2b): 4.2 or later, as the message says. Stock 5.5
++            // tests the minor number alone, so SpatiaLite 5.0 and 5.1 (the
++            // bundled one) fail it. ATAK's takthirdparty build predates 5.0.
++            final int major = SpatiaLiteDB.getMajorVersion(geoDB);
++            if (major < 4
++                    || (major == 4 && SpatiaLiteDB.getMinorVersion(geoDB) < 2))
+             {
+                 throw new SQLiteException("SpatiaLite 4.2 or later required");
+             }

@@ -105,6 +105,15 @@ public final class RenderSmoke {
       + "                the store keeps it hidden for the next launch (repeatable)\n"
       + "  --show-overlay FILE  as --hide-overlay, but shows FILE's features (repeatable)\n"
       + "  --expect-hidden-overlay-run SPEC  as --expect-run, checked after --hide-overlay/--show-overlay\n"
+      + "                (--atak-dir also opens the GeoPackage layers, G4.2b: the catalogued\n"
+      + "                imports in DIR/Databases/GeoPackageImports.sqlite and DIR/overlays/'s\n"
+      + "                GeoPackages, before the first frame)\n"
+      + "  --import-geopackage FILE  after the first frame, import FILE as the app does at run\n"
+      + "                time (GeoPackageImporter.importData); prints SUCCESS, IGNORE or FAILURE,\n"
+      + "                and FAILURE fails the run (repeatable)\n"
+      + "  --delete-geopackage FILE  with --remove-overlay's check, drop FILE's layer and\n"
+      + "                catalog row (GeoPackageImporter.deleteData; repeatable)\n"
+      + "  --hide-geopackage FILE  with --hide-overlay's check, hide FILE's layer (repeatable)\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -182,6 +191,9 @@ public final class RenderSmoke {
         final java.util.List<RunExpectation> removedRuns = new java.util.ArrayList<>();
         final java.util.Map<File, Boolean> overlayShows = new java.util.LinkedHashMap<>();
         final java.util.List<RunExpectation> hiddenOverlayRuns = new java.util.ArrayList<>();
+        final java.util.List<File> geoPackageImports = new java.util.ArrayList<>();
+        final java.util.List<File> geoPackageDeletes = new java.util.ArrayList<>();
+        final java.util.List<File> geoPackageHides = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -224,6 +236,9 @@ public final class RenderSmoke {
                     case "--hide-overlay": overlayShows.put(new File(args[++i]), false); break;
                     case "--show-overlay": overlayShows.put(new File(args[++i]), true); break;
                     case "--expect-hidden-overlay-run": hiddenOverlayRuns.add(RunExpectation.parse(args[++i])); break;
+                    case "--import-geopackage": geoPackageImports.add(new File(args[++i])); break;
+                    case "--delete-geopackage": geoPackageDeletes.add(new File(args[++i])); break;
+                    case "--hide-geopackage": geoPackageHides.add(new File(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -405,6 +420,7 @@ public final class RenderSmoke {
         }
         // --atak-dir: G4.1a's file overlays' store, as WindowApp opens it for the app
         OverlayStore overlays = null;
+        GeoPackages geoPackages = null;
         boolean overlaysHeld = false;
         if (atakDir != null) {
             overlays = new OverlayStore(new File(atakDir));
@@ -414,8 +430,23 @@ public final class RenderSmoke {
             for (int i = 3; i < rows.length; i += OverlayStore.ROOT_FIELDS) overlaysHeld |= "1".equals(rows[i]);
             System.out.println("render-smoke: overlay store holds " + describeOverlays(overlays)
                     + "; rows " + describeRoots(overlays));
-        } else if (!overlayAdds.isEmpty() || !overlayRemoves.isEmpty() || !overlayShows.isEmpty()) {
-            System.err.println("render-smoke: --add-overlay, --remove-overlay and --hide-overlay need --atak-dir");
+            // G4.2b: GeopackageMapComponent.initDb, as WindowApp runs it, waited for here
+            geoPackages = new GeoPackages(new File(atakDir));
+            globe.addLayer(geoPackages.layer());
+            geoPackages.loadImports();
+            try {
+                if (!geoPackages.awaitImports(30_000)) System.err.println("render-smoke: GeoPackage imports still loading");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            geoPackages.loadOverlays(new File(atakDir, OverlayStore.OVERLAYS));
+            final String[] gpkgRows = geoPackages.roots(Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+            for (int i = 3; i < gpkgRows.length; i += OverlayStore.ROOT_FIELDS) overlaysHeld |= "1".equals(gpkgRows[i]);
+            System.out.println("render-smoke: GeoPackage rows " + describeRoots(gpkgRows));
+        } else if (!overlayAdds.isEmpty() || !overlayRemoves.isEmpty() || !overlayShows.isEmpty()
+                || !geoPackageImports.isEmpty() || !geoPackageDeletes.isEmpty() || !geoPackageHides.isEmpty()) {
+            System.err.println("render-smoke: --add-overlay, --remove-overlay, --hide-overlay and the"
+                    + " --*-geopackage options need --atak-dir");
             System.exit(2);
         }
         // --marker, --line, --polyline: G3.7b's marker layer, over the data layers as the app adds it
@@ -485,7 +516,7 @@ public final class RenderSmoke {
         // generous cap — until content pixels have actually appeared.
         // elevation is content too: the terrain renderer loads its tiles asynchronously
         // and so are markers: their icons load on the engine's loader threads
-        final boolean hasOverlays = overlaysHeld || !overlayAdds.isEmpty();
+        final boolean hasOverlays = overlaysHeld || !overlayAdds.isEmpty() || !geoPackageImports.isEmpty();
         boolean hasContent = !layers.isEmpty() || !basemaps.isEmpty() || !attached.isEmpty() || !markerSpecs.isEmpty()
                 || !lineSpecs.isEmpty() || !polylineSpecs.isEmpty() || hasOverlays;
         boolean overlaysAdded = true;
@@ -543,6 +574,12 @@ public final class RenderSmoke {
                     final boolean ok = overlays.add(f, comma < 0 ? "ogr" : spec.substring(comma + 1));
                     System.out.println("render-smoke: overlay " + f.getName() + (ok ? " added; rows " + describeRoots(overlays) : " NOT added"));
                     overlaysAdded &= ok;
+                }
+                for (File f : geoPackageImports) {
+                    final String result = geoPackages.importData(f, false);
+                    System.out.println("render-smoke: geopackage " + f.getName() + " " + result + "; rows "
+                            + describeRoots(geoPackages.roots(Double.NaN, Double.NaN, Double.NaN, Double.NaN)));
+                    overlaysAdded &= !GeoPackages.FAILURE.equals(result);
                 }
             }
             int err;
@@ -617,20 +654,23 @@ public final class RenderSmoke {
 
         // --remove-overlay: the files leave the store, and their features the map
         boolean removeHolds = true;
-        if (!overlayRemoves.isEmpty() && overlays != null) {
+        if ((!overlayRemoves.isEmpty() || !geoPackageDeletes.isEmpty()) && overlays != null) {
             for (File f : overlayRemoves) overlays.remove(f);
+            for (File f : geoPackageDeletes) geoPackages.deleteData(f);
             glErrors += renderFor(ctx, view, frames, settleMs);
             readOk &= NativeEgl.readPixels(px);
-            System.out.println("render-smoke: overlays removed; the store holds " + describeOverlays(overlays));
+            System.out.println("render-smoke: overlays removed; the store holds " + describeOverlays(overlays)
+                    + "; GeoPackage rows " + describeRoots(geoPackages.roots(Double.NaN, Double.NaN, Double.NaN, Double.NaN)));
             for (RunExpectation r : removedRuns)
                 removeHolds &= r.check(view, px, w, h);
         }
 
         // --hide-overlay / --show-overlay: the File Overlays eye, kept in the store
         boolean overlayHideHolds = true;
-        if (!overlayShows.isEmpty() && overlays != null) {
+        if ((!overlayShows.isEmpty() || !geoPackageHides.isEmpty()) && overlays != null) {
             for (java.util.Map.Entry<File, Boolean> e : overlayShows.entrySet())
                 overlays.setVisible(e.getKey(), null, e.getValue());
+            for (File f : geoPackageHides) geoPackages.setVisible(f, null, false);
             glErrors += renderFor(ctx, view, frames, settleMs);
             readOk &= NativeEgl.readPixels(px);
             System.out.println("render-smoke: overlay visibility set; the rows are " + describeRoots(overlays));
@@ -652,6 +692,7 @@ public final class RenderSmoke {
         for (com.atakmap.map.elevation.ElevationSource e : attached) ElevationSources.detach(e);
         if (store != null) store.close();
         if (overlays != null) overlays.dispose();
+        if (geoPackages != null) geoPackages.dispose();
         if (rasterStore != null) rasterStore.dispose();
         NativeEgl.release();
         NativeEgl.destroy();
@@ -703,8 +744,9 @@ public final class RenderSmoke {
     }
 
     /** The File Overlays rows for the log: "line.kml: Folder shown 1/3 items", or "none". */
-    private static String describeRoots(OverlayStore o) {
-        final String[] r = o.roots();
+    private static String describeRoots(OverlayStore o) { return describeRoots(o.roots()); }
+
+    private static String describeRoots(String[] r) {
         if (r.length == 0) return "none";
         final StringBuilder sb = new StringBuilder();
         for (int i = 0; i + OverlayStore.ROOT_FIELDS <= r.length; i += OverlayStore.ROOT_FIELDS)

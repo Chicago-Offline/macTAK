@@ -147,6 +147,37 @@ public final class EngineBridge {
     public static String[] overlays() { return WindowApp.overlays(); }
 
     /**
+     * Import a GeoPackage (G4.2b): 5.5's {@code GeoPackageImporter.importData},
+     * its own layer and catalog rather than the overlays' store; {@code hide}
+     * hides it afterwards (HIDE_FILE). {@link #geoPackageResults} gives the
+     * result.
+     */
+    public static void importGeoPackage(String path, boolean hide) { WindowApp.importGeoPackage(path, hide); }
+
+    /** Drop a GeoPackage's layer and catalog row: {@code GeoPackageImporter.deleteData} (G4.2b). */
+    public static void deleteGeoPackage(String path) { WindowApp.deleteGeoPackage(path); }
+
+    /** Show or hide a GeoPackage's root folder, or the whole file when {@code root} is null (G4.2b). */
+    public static void setGeoPackageVisible(String path, String root, boolean visible) {
+        WindowApp.setGeoPackageVisible(path, root, visible);
+    }
+
+    /** The GeoPackage imports done since the last call: path, "SUCCESS"/"IGNORE"/"FAILURE", ... (G4.2b). */
+    public static String[] geoPackageResults() { return WindowApp.geoPackageResults(); }
+
+    /**
+     * The "Geopackage" overlay's rows (G4.2b), as {@link #overlayRoots}'s:
+     * one per root folder of each file's layer, the type "gpkg", no bounds;
+     * null until the layers open.
+     */
+    public static String[] geoPackageRoots(double west, double south, double east, double north) {
+        return WindowApp.geoPackageRoots(west, south, east, north);
+    }
+
+    /** A GeoPackage's content handler bounds "minX,minY,maxX,maxY", or null with none (G4.2b). */
+    public static String geoPackageBounds(String path) { return WindowApp.geoPackageBounds(path); }
+
+    /**
      * The KMZ resolver's last check (G4.2a): 5.5's {@code ogr.Open(path,
      * false)} and its driver's name, or null when OGR can't open the path.
      * GDAL is kept offline here as everywhere (keepOffline).

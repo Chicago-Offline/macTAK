@@ -113,6 +113,11 @@ public final class WindowApp {
     private static String atakDir;
     /** The file overlays' store (G4.1a), once open; null before and after. */
     private static volatile OverlayStore overlays;
+    /** The GeoPackage feature layers (G4.2b), once open; null before and after. */
+    private static volatile GeoPackages geoPackages;
+    /** What the GeoPackage imports came to (G4.2b): path, result each. */
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String[]> geoPackageDone =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
     /** Where overlay adds and removes run: parsing a file must not stall a frame. */
     private static java.util.concurrent.ExecutorService overlayWork;
 
@@ -375,6 +380,51 @@ public final class WindowApp {
         });
     }
 
+    /**
+     * Import a GeoPackage (G4.2b, {@link GeoPackages#importData}); on the
+     * overlay worker. {@link #geoPackageResults} gives the result.
+     */
+    public static void importGeoPackage(String path, boolean hide) {
+        geoPackageJob(g -> geoPackageDone.add(new String[] {path, g.importData(new File(path), hide)}));
+    }
+
+    /** Drop a GeoPackage's layer, catalog row and handler (G4.2b); on the overlay worker. */
+    public static void deleteGeoPackage(String path) {
+        geoPackageJob(g -> g.deleteData(new File(path)));
+    }
+
+    /** Show or hide a GeoPackage's root folder, or the file when {@code root} is null (G4.2b); on the overlay worker. */
+    public static void setGeoPackageVisible(String path, String root, boolean visible) {
+        geoPackageJob(g -> g.setVisible(new File(path), root, visible));
+    }
+
+    private static synchronized void geoPackageJob(java.util.function.Consumer<GeoPackages> job) {
+        if (overlayWork == null) return;
+        overlayWork.execute(() -> {
+            final GeoPackages g = geoPackages;
+            if (g != null) job.accept(g);
+        });
+    }
+
+    /** The GeoPackage imports done since the last call: path, result, ... (G4.2b). */
+    public static String[] geoPackageResults() {
+        final java.util.List<String> out = new java.util.ArrayList<>();
+        for (String[] r; (r = geoPackageDone.poll()) != null; ) java.util.Collections.addAll(out, r);
+        return out.toArray(new String[0]);
+    }
+
+    /** The "Geopackage" rows ({@link GeoPackages#roots}); null before they open (G4.2b). */
+    public static String[] geoPackageRoots(double west, double south, double east, double north) {
+        final GeoPackages g = geoPackages;
+        return g == null ? null : g.roots(west, south, east, north);
+    }
+
+    /** A GeoPackage's content handler bounds, "minX,minY,maxX,maxY", or null (G4.2b). */
+    public static String geoPackageBounds(String path) {
+        final GeoPackages g = geoPackages;
+        return g == null ? null : g.bounds(new File(path));
+    }
+
     /** What the overlay worker has done since the last call: kind, path, "1"/"0", ... (G4.1c). */
     public static String[] overlayResults() {
         final java.util.List<String> out = new java.util.ArrayList<>();
@@ -567,6 +617,14 @@ public final class WindowApp {
                 }
                 overlays = o;
                 System.out.println(TAG + ": file overlays in " + new File(atakDir, OverlayStore.SPATIAL_DB));
+                // G4.2b: GeopackageMapComponent.initDb, its layer beside the store's
+                final GeoPackages g = new GeoPackages(new File(atakDir));
+                globe.addLayer(g.layer());
+                geoPackages = g;
+                overlayWork.execute(() -> {
+                    g.loadImports();
+                    g.loadOverlays(new File(atakDir, OverlayStore.OVERLAYS));
+                });
             }
             // the markers (G3.7b) last, so they draw over the data layers
             final MapMarkers m = new MapMarkers();
@@ -1265,9 +1323,14 @@ public final class WindowApp {
         }
         final OverlayStore o = overlays;
         overlays = null;
+        final GeoPackages g = geoPackages;
+        geoPackages = null;
         // a parse still running holds the store: leave it to the process exit
         if (!idle) System.err.println(TAG + ": overlay work still running at teardown; store left open");
-        else if (o != null) o.dispose();
+        else {
+            if (o != null) o.dispose();
+            if (g != null) g.dispose();
+        }
     }
 
     // -----------------------------------------------------------------------

@@ -71,6 +71,33 @@ final class OGRResolverTests: XCTestCase {
         XCTAssertTrue(exists(overlays.appendingPathComponent("a.gpx")))
     }
 
+    @MainActor
+    func testAGpxSortToastsAs55DoesAndMakesNoRoute() throws {
+        // 5.5 gives ImportRouteTask a File made from the source's file: URI,
+        // which is never the file: the toast, then nothing
+        let resolvers = ImportResolvers(atakDir: atak, importers: ImporterManager())
+        let toasts = Paths()
+        resolvers.toast = { toasts.add($0) }
+        let sorters = resolvers.kernelSorters()
+        let gpx = try XCTUnwrap(sorters.first { $0 is ImportGPXResolver && !($0 is ImportGPXRouteResolver) })
+        let route = try XCTUnwrap(sorters.first { $0 is ImportGPXRouteResolver })
+        XCTAssertTrue(gpx.beginImport(try file("in/my route&1.gpx", "<gpx/>"), flags: [.importCopy]))
+        XCTAssertTrue(route.beginImport(try file("in/b.gpx", "<gpx/>"), flags: []))
+        XCTAssertEqual(toasts.paths, ["Importing GPX Route: my20route261.gpx", "Importing GPX Route: b.gpx"],
+                       "Uri.fromFile's %-escapes, less the '%', and the route resolver has the callback too")
+        resolvers.cleanup(sorters)
+    }
+
+    func testImportRouteTaskReadsTheStringAsJavaFileDoes() {
+        let task = ImportRouteTask(path: "file:/x//a.gpx/", toast: { _ in })
+        XCTAssertEqual(task.contentType, "GPX")
+        XCTAssertEqual(task.file.lastPathComponent, "a.gpx")
+        XCTAssertFalse(task.file.path.hasPrefix("/x/"), "relative to the working directory, not /x")
+        XCTAssertNil(ImportRouteTask(path: "a.txt", toast: { _ in }).contentType)
+        XCTAssertEqual(GPXRouteCallback.androidFileUri("/a b/é~(1).gpx"), "file:///a%20b/%C3%A9~(1).gpx")
+        XCTAssertEqual(FileNames.sanitizeWithSpacesAndSlashes(" file:///a%20b/../c.gpx "), "file:///a20b//c.gpx")
+    }
+
     // MARK: - SHP and SHPZ
 
     func testShpMatchesOnItsMagicNumber() throws {

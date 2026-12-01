@@ -51,12 +51,19 @@ public final class ImportResolvers: @unchecked Sendable {
     /// The engine's ogr.Open, for the KMZ resolver's last check (G4.2a);
     /// with none, no KMZ matches.
     public var ogrDriverName: ImportKMZResolver.OGRDriverName?
+    /// Toast.LENGTH_LONG, for the callbacks' toasts (GPXRouteCallback);
+    /// called on the sorting thread.
+    public var toast: (@Sendable (String) -> Void)?
 
     public init(atakDir: URL, importers: ImporterManager,
                 registry: ImportResolverCallbackRegistry = ImportResolverCallbackRegistry()) {
         self.atakDir = atakDir
         self.registry = registry
         receiver = ImportReceiver(importers: importers)
+        // registerCallbacks' entries, as each one's resolver is ported
+        registry.register(ImportGPXResolver.self, .init(fileSorted: [GPXRouteCallback { [weak self] text in
+            self?.toast?(text)
+        }]))
     }
 
     /// GetKernelSorters: the ported resolvers in 5.5's order, initialised.

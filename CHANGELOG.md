@@ -211,6 +211,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The engine's SQLite errors are now `android.database.sqlite.SQLiteException`
+  on the desktop, as on Android (#295). `DatabaseImpl` wraps every failed
+  native call in one, and the android-port transplant's copy threw
+  `RuntimeException("Stub!")` from its constructor, so the engine's
+  `catch (SQLiteException e)` and `catch (SQLException e)` blocks
+  (`DefaultIOProvider`'s corrupt-database recovery, `Databases`'
+  table-info skip, `GeoPackage`, the mosaic databases) never matched. Real
+  `SQLException` and `SQLiteException` stand-ins join the others under
+  `dev/g2/render/src/android/`. The engine constructs no other Android
+  exception class. A canary (`sqlite-exception.sh`, in `make test-render`
+  and CI's render job) drives a SQL error through `DatabaseImpl` and
+  failed before the fix.
 - Drag-resizing the app's window could stop the map ("the map stopped
   (code 1)"). Mid-drag, the window's layer can move on to its next size
   while the engine rebuilds its surface for the last one. The rebuilt

@@ -448,6 +448,15 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g2/render/test/graphics.sh
 
+      - name: android.database stand-in canary (issue 295)
+        # A SQL error through the engine's DatabaseImpl arrives as
+        # SQLiteException with the native failure as its cause, and the
+        # engine's `catch (SQLException e)` catches it; the transplant's stub
+        # made it RuntimeException("Stub!") (dev/g2/render/test/sqlite-exception.sh,
+        # SqliteExceptionSelfTest).
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g2/render/test/sqlite-exception.sh
+
       - name: Gesture canary (Apple Maps gestures on the engine camera, M3.4)
         # InputBridgeSelfTest on a pbuffer: drag/scroll keep the ground under
         # the pointer, wheel/pinch/double-click zoom about it, rotate and

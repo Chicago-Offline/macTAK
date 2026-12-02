@@ -473,6 +473,69 @@ public final class WindowApp {
         });
     }
 
+    /** The open style editors (G4.2c3), by id. */
+    private static final java.util.Map<Integer, FeatureEdits.Session> featureEdits = new java.util.HashMap<>();
+    private static int nextFeatureEdit = 1;
+
+    /**
+     * Opens a style editor on the file overlays' store (G4.2c3,
+     * {@link OverlayStore#editRequests}): its id, then
+     * {@link FeatureEdits.Session#state}; empty when it can't open (a row
+     * gone, a query failed), as 5.5's {@code isClear}. Each change it
+     * writes posts an "edit" result when done ({@link #overlayResults}).
+     */
+    public static String[] featureEditOpen(String[] spec) {
+        final OverlayStore o = overlays;
+        if (o == null) return new String[0];
+        final java.util.List<FeatureEdits.Request> requests = o.editRequests(spec);
+        final FeatureEdits.Session s = requests == null ? null
+                : FeatureEdits.Session.open(requests, () -> overlayDone.add(new String[] {"edit", "", "1"}));
+        if (s == null) return new String[0];
+        final int id;
+        synchronized (featureEdits) {
+            id = nextFeatureEdit++;
+            featureEdits.put(id, s);
+        }
+        final String[] state = s.state();
+        final String[] out = new String[state.length + 1];
+        out[0] = Integer.toString(id);
+        System.arraycopy(state, 0, out, 1, state.length);
+        return out;
+    }
+
+    /**
+     * A change in editor {@code id}: "thickness" (0-100), "opacity"
+     * (0-255), "color" (ARGB) or "icon" (a URI). Its state after, or empty
+     * when it is closed.
+     */
+    public static String[] featureEditChange(int id, String what, String value) {
+        final FeatureEdits.Session s;
+        synchronized (featureEdits) {
+            s = featureEdits.get(id);
+        }
+        if (s == null) return new String[0];
+        switch (what) {
+            case "thickness": s.thickness(Integer.parseInt(value)); break;
+            case "opacity": s.opacity(Integer.parseInt(value)); break;
+            case "color": s.color(Integer.parseUnsignedInt(value)); break;
+            case "icon": s.icon(value); break;
+            default: throw new IllegalArgumentException("unknown edit: " + what);
+        }
+        return s.state();
+    }
+
+    /** Editor {@code id} closed; its changes still going finish. */
+    public static void featureEditClose(int id) {
+        final FeatureEdits.Session s;
+        synchronized (featureEdits) {
+            s = featureEdits.remove(id);
+        }
+        if (s != null) s.close();
+    }
+
+    /** A 5.5 drawable's PNG bytes by name ({@link DrawableIcons#bytes}), or null. */
+    public static byte[] drawable(String name) { return DrawableIcons.bytes(name); }
+
     /** A folder's rows ({@link OverlayStore#children}); null before the store opens (G4.2c). */
     public static String[] overlayChildren(String path, String[] trail, double lat, double lon) {
         final OverlayStore o = overlays;
@@ -730,6 +793,7 @@ public final class WindowApp {
             // VECTOR_OVERLAYS stack is; Swift adds and removes its files
             if (atakDir != null) {
                 RemoteIcons.useCache(new File(atakDir));   // GLMapComponent.initializeIconCacheDB
+                DrawableIcons.register(ctx);
                 final OverlayStore o = new OverlayStore(new File(atakDir));
                 globe.addLayer(o.layer());
                 synchronized (WindowApp.class) {

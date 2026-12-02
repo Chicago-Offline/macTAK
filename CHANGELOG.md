@@ -96,6 +96,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- A file overlay's features can be restyled (G4.2c3) with ATAK 5.5's
+  style editor: colour, line thickness, fill opacity and a point's image
+  (5.5's Markers, Mission and Spot Map icons). It opens from the details'
+  edit button, from a folder's or a feature's edit button in the Overlay
+  Manager (up to 500 features), and from Multi-Select's new Edit Features,
+  which edits every checked list, folder and feature. Each change goes to
+  every feature at once, the map redraws them, and they are kept across a
+  relaunch. As in 5.5:
+  - the details' edit button always looks in the file overlays' store, so
+    for a GeoPackage's feature it changes nothing (or a file overlay's
+    feature with the same id);
+  - a folder with features of its own edits only those, not its
+    sub-folders';
+  - a Spot Map icon draws as a plain dot, with no icon in its row.
 - A click on a file overlay's or a GeoPackage's feature opens its details
   (G4.2c2), as ATAK 5.5's feature drop-down does: a Metadata tab with the
   feature's HTML (or a table of its fields) and a Details tab with its name,
@@ -128,6 +142,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Multi-Select in the Overlay Manager first asks for the action, as ATAK
+  5.5's "Choose Multi-Select Action" does: Edit Features (G4.2c3) or
+  Delete.
 - Feature clicks, the Metadata tab and web icons now behave as in ATAK
   5.5 (G4.2c1, G4.2c2), where they had differed:
   - A click's hit test runs 5.5's order. The file overlays and the
@@ -232,6 +249,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Unchecking a row under a checked list in the Overlay Manager's
+  Multi-Select left the whole list checked, so Delete took all of it; the
+  list now unchecks and its other rows stay checked, as in ATAK 5.5.
 - Drag-resizing the app's window could stop the map ("the map stopped
   (code 1)"). Mid-drag, the window's layer can move on to its next size
   while the engine rebuilds its surface for the last one. The rebuilt

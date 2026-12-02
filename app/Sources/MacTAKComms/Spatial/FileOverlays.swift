@@ -66,6 +66,12 @@ public protocol OverlayEngine: AnyObject {
     /// A feature's label on the map (G4.2c2, FeaturesLabelControl's
     /// setShapeLabelVisible).
     func setFeatureLabelVisible(geoPackage: String?, fid: Int64, visible: Bool)
+    /// The style editor on the store (G4.2c3): opens one on what `spec`
+    /// names (its id and state; empty when it can't), makes a change in
+    /// one (its state after; empty once closed), and closes one.
+    func featureEditOpen(spec: [String]) -> [String]
+    func featureEditChange(id: Int, what: String, value: String) -> [String]
+    func featureEditClose(id: Int)
 }
 
 /// How a notice looks: NotificationUtil's colours.
@@ -271,6 +277,13 @@ public final class FileOverlays: ObservableObject {
     public func setLabelVisible(feature: FeatureRow, _ visible: Bool) {
         engine?.setFeatureLabelVisible(geoPackage: feature.geoPackage, fid: feature.fid, visible: visible)
     }
+
+    /// The style editor's calls (G4.2c3, FeatureEditor).
+    func editOpen(_ spec: [String]) -> [String] { engine?.featureEditOpen(spec: spec) ?? [] }
+    func editChange(_ id: Int, what: String, value: String) -> [String] {
+        engine?.featureEditChange(id: id, what: what, value: value) ?? []
+    }
+    func editClose(_ id: Int) { engine?.featureEditClose(id: id) }
 
     /// FeatureHierarchyListItem.delete: the feature leaves the store.
     public func delete(feature: FeatureRow) {

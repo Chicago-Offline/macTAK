@@ -120,6 +120,13 @@ final class EngineHost: ObservableObject {
         return engine?.asset(path)
     }
 
+    /// One of 5.5's drawables as PNG bytes (G4.2c3, `EngineBridge.drawable`);
+    /// nil for one macTAK doesn't ship as a bitmap, and until the map runs.
+    func drawable(_ name: String) -> [UInt8]? {
+        guard state == .running else { return nil }
+        return engine?.drawable(name)
+    }
+
     /// A KMZ's own icon, `zip://ARCHIVE!/ENTRY` (G4.2c1); nil until the
     /// map runs.
     func zipEntry(_ uri: String) -> [UInt8]? {

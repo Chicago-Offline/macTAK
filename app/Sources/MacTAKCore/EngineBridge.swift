@@ -73,6 +73,7 @@ public final class EngineBridge {
     private let midOverlayChildren, midFindOverlayFeatures, midSetOverlayFeatureVisible: jmethodID
     private let midDeleteOverlayFeature, midGeoPackageChildren, midFindGeoPackageFeatures: jmethodID
     private let midFeatureAt, midFeatureDetails, midSetFeatureLabelVisible: jmethodID
+    private let midFeatureEditOpen, midFeatureEditChange, midFeatureEditClose, midDrawable: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -138,6 +139,11 @@ public final class EngineBridge {
         midFeatureAt = try jni.staticMethod(cls, "featureAt", "(FF)[Ljava/lang/String;")
         midFeatureDetails = try jni.staticMethod(cls, "featureDetails", "(Ljava/lang/String;J)[Ljava/lang/String;")
         midSetFeatureLabelVisible = try jni.staticMethod(cls, "setFeatureLabelVisible", "(Ljava/lang/String;JZ)V")
+        midFeatureEditOpen = try jni.staticMethod(cls, "featureEditOpen", "([Ljava/lang/String;)[Ljava/lang/String;")
+        midFeatureEditChange = try jni.staticMethod(cls, "featureEditChange",
+                                                    "(ILjava/lang/String;Ljava/lang/String;)[Ljava/lang/String;")
+        midFeatureEditClose = try jni.staticMethod(cls, "featureEditClose", "(I)V")
+        midDrawable = try jni.staticMethod(cls, "drawable", "(Ljava/lang/String;)[B")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -567,6 +573,52 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 3)
             a[0].l = js; a[1].j = jlong(fid); a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
             try jni.callStaticVoid(cls, midSetFeatureLabelVisible, a)
+        }
+    }
+
+    /// Opens a style editor on the file overlays' store (G4.2c3): its id
+    /// and state (EngineBridge.featureEditOpen); empty when it can't open.
+    public func featureEditOpen(spec: [String]) -> [String] {
+        call {
+            let js = try jni.newStringArray(spec)
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = js
+            return try jni.callStaticStrings(cls, midFeatureEditOpen, a) ?? []
+        }
+    }
+
+    /// A change in an open style editor (G4.2c3): its state after, empty
+    /// once it is closed.
+    public func featureEditChange(id: Int, what: String, value: String) -> [String] {
+        call {
+            let jw = try jni.newString(what)
+            defer { jni.deleteLocalRef(jw) }
+            let jv = try jni.newString(value)
+            defer { jni.deleteLocalRef(jv) }
+            var a = [jvalue](repeating: jvalue(), count: 3)
+            a[0].i = jint(id); a[1].l = jw; a[2].l = jv
+            return try jni.callStaticStrings(cls, midFeatureEditChange, a) ?? []
+        }
+    }
+
+    /// A style editor closed (G4.2c3); its changes still going finish.
+    public func featureEditClose(id: Int) {
+        var a = [jvalue](repeating: jvalue(), count: 1)
+        a[0].i = jint(id)
+        call { try jni.callStaticVoid(cls, midFeatureEditClose, a) }
+    }
+
+    /// One of 5.5's drawables by name as PNG bytes (G4.2c3,
+    /// EngineBridge.drawable), a nine-patch without its guides; nil for
+    /// one macTAK doesn't ship as a bitmap.
+    public func drawable(_ name: String) -> [UInt8]? {
+        call {
+            let jn = try jni.newString(name)
+            defer { jni.deleteLocalRef(jn) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = jn
+            return try jni.callStaticBytes(cls, midDrawable, a)
         }
     }
 

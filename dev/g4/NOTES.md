@@ -1219,3 +1219,25 @@ its bytes. Asset, base64 and file icons show too.
   (+2): a feature's eye and delete, a folder's trail; a GeoPackage
   feature's lack of both.
 - Owner hand check: not yet run.
+
+## Traps
+
+- **1 — one feature renderer deleted another's still-mapped buffers**
+  (#298). `GLBatchGeometryFeatureDataStoreRenderer3` keeps the buffers it
+  stops using in one discard list per render context, shared by every
+  feature renderer, and `draw()` deletes the whole list after unmapping
+  only its own queued buffers (G3 trap 20 and patch 42). With a
+  GeoPackage's renderer beside the file overlays', one renderer deleted
+  a batch the other had received mapped and not yet drawn; the owner's
+  `drawImpl` then unmapped a deleted name: `GL_INVALID_OPERATION`, "Buffer
+  is not mapped" on ANGLE (`glUnmapBuffer`, found with
+  `MACTAK_GL_DEBUG=2`). It failed CI's GeoPackage renders on frame 3 in 4
+  of 5 runs (`geopackage.sh`, `feature-details.sh`); the dev Mac
+  reproduced it 2 runs in 3 under full CPU load once, then 0 in 6
+  patched and 0 in 6 unpatched, so the local A/B is inconclusive and CI
+  is the evidence. Fix: `../g1/patches/featurerenderer-unmapped-discards-only.patch`
+  deletes only the listed buffers that aren't mapped (`glIsBuffer`,
+  `GL_BUFFER_MAPPED`) and keeps the rest listed until their renderer has
+  unmapped them, in `draw()` and `release()`. In 5.5 nothing checks GL
+  errors, so it was a silent bad call there.
+  `geopackage.sh` now keeps each leg's whole render log beside its image.

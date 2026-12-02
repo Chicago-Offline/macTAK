@@ -541,6 +541,14 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/feature-rows.sh dev/g2/build/feature-rows
 
+      - name: Find a feature under a click, with its details (dev/g4/test/feature-details.sh)
+        # G4.2c2's gate: a click on the map finds the feature under it in the
+        # file overlays' store or a GeoPackage's (5.5's deep hit test), with
+        # the title, feature set, file and Metadata HTML 5.5 builds for it;
+        # empty ground finds nothing
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/feature-details.sh dev/g2/build/feature-details
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →
@@ -643,6 +651,7 @@ jobs:
             dev/g2/build/ogr-families/
             dev/g2/build/geopackage/
             dev/g2/build/feature-rows/
+            dev/g2/build/feature-details/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

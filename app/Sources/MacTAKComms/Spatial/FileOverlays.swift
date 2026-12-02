@@ -60,6 +60,12 @@ public protocol OverlayEngine: AnyObject {
     /// A feature's eye and delete in the store (G4.2c).
     func setOverlayFeatureVisible(fid: Int64, visible: Bool)
     func deleteOverlayFeature(fid: Int64)
+    /// A feature's details by its GeoPackage (nil: the file overlays'
+    /// store) and id (G4.2c2, `EngineBridge.featureDetails`); nil when gone.
+    func featureDetails(geoPackage: String?, fid: Int64) -> [String]?
+    /// A feature's label on the map (G4.2c2, FeaturesLabelControl's
+    /// setShapeLabelVisible).
+    func setFeatureLabelVisible(geoPackage: String?, fid: Int64, visible: Bool)
 }
 
 /// How a notice looks: NotificationUtil's colours.
@@ -247,6 +253,23 @@ public final class FileOverlays: ObservableObject {
     public func setVisible(feature: FeatureRow, _ visible: Bool) {
         guard feature.visible != nil else { return }
         engine?.setOverlayFeatureVisible(fid: feature.fid, visible: visible)
+    }
+
+    /// A feature's details (G4.2c2), as a click on it would find them; nil
+    /// when it is gone.
+    public func details(of feature: FeatureRow) -> FeatureDetails? {
+        engine?.featureDetails(geoPackage: feature.geoPackage, fid: feature.fid).flatMap { FeatureChildren.details($0) }
+    }
+
+    /// The engine's answer for a click on a feature (`EngineBridge.featureAt`)
+    /// as its details, the click at `clickPoint`.
+    public nonisolated static func details(_ flat: [String], clickPoint: CotPoint?) -> FeatureDetails? {
+        FeatureChildren.details(flat, clickPoint: clickPoint)
+    }
+
+    /// A feature's label on the map (5.5's `labels_on`).
+    public func setLabelVisible(feature: FeatureRow, _ visible: Bool) {
+        engine?.setFeatureLabelVisible(geoPackage: feature.geoPackage, fid: feature.fid, visible: visible)
     }
 
     /// FeatureHierarchyListItem.delete: the feature leaves the store.

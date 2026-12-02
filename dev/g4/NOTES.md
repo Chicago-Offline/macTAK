@@ -1175,7 +1175,7 @@ the kernel's `Utils.isFeatureVisible`, and the click in
   delete, but goes to.
 - A point goes to as a Marker (fitted into 1/18th of the view and
   focused), anything else as a shape (fitted). The radial and details 5.5
-  opens with it come with c2.
+  opens with it came with c2: the click opens the feature's details.
 - A row whose one feature set holds the only hidden feature reads as
   hidden (the store's `visibleOnly` answer for the set).
 
@@ -1219,6 +1219,95 @@ its bytes. Asset, base64 and file icons show too.
   (+2): a feature's eye and delete, a folder's trail; a GeoPackage
   feature's lack of both.
 - Owner hand check: not yet run.
+
+## G4.2c2 as built (`g4/feature-details`)
+
+A feature of the file overlays or a GeoPackage answers a click on the map,
+as 5.5's `FeatureDataStoreDeepMapItemQuery` makes it a map item with the
+feature radial (`menus/feature_menu.xml`, `feature_point_menu.xml`) and
+`FeaturesDetailsDropdownReceiver` shows it. macTAK's stand-ins are G3.9c's:
+a right-click menu for the radial, the inspector beside the map for the
+drop-down.
+
+**The engine** (`dev/g2/render`):
+
+- `FeatureHits`: 5.5's `deepHitTestItemsImpl`. A click's pixel goes to each
+  feature layer's `HitTestControl` (the renderer's own test, 32 pixels
+  across, limit 1) on the GL thread. The GeoPackages' layers are asked
+  first, the last drawn first, then the file overlays' layer: the layer
+  drawn on top answers.
+- `FeatureSetRoots.addDetails` and `FeatureMetadata`: `featureToMapItem`'s
+  metadata. The feature's row (c1's fields), then its title (its name, else
+  its name attribute, else "[Unnamed]"), the Metadata HTML and the remarks
+  (`attributesToMetadata`: an "html" attribute as it is, its newlines `<BR>`
+  when it holds no tags; else a table of every attribute, `name*` ones left
+  out when there is a title, a long "date"/"time" past 5.5's cutoff as a
+  date), its feature set's name, its file (`Utils.getSourceFile`: none for a
+  GeoPackage's) and whether it is editable (not MVT's).
+- `WindowApp.featureAt` (`EngineBridge.featureAt`): the hit on the GL thread,
+  waited for (up to a second), then the details off it. `featureDetails`
+  reads them by id, for a row. `setFeatureLabelVisible`: the layer's
+  `FeaturesLabelControl.setShapeLabelVisible`, on the GL thread.
+- `RenderSmoke --hit-feature LAT,LON`: the hit and its details at a point's
+  pixel.
+
+**The app** (`MacTAKCot`, `MacTAKComms`, `MacTAK`):
+
+- `FeatureDetails` (the map item's fields), parsed by `FeatureChildren`;
+  `FileOverlays.details(of:)` for a row.
+- `FeatureInspector`: the inspected feature (`SHOW_DETAILS`), the eye
+  (`TOGGLE_VISIBILITY`: hidden in its store; off when the store keeps no
+  visibility per feature), the label (`LABEL_TOGGLE`), and the Details
+  tab's Raw box (5.5's `mapItemRawRemarks`, in the app's settings).
+- `EngineHost`: after a marker and a route line, a click asks for a feature;
+  a running tool takes it as the ground, as it does a route's line. A
+  right-click on one opens its menu.
+- The menu (`FeatureActions`): Details, Range & Bearing from Here (5.5's
+  pairing line: from a point's position, or from a shape's click point
+  with the start marker; from a row with no click, the tool asks for the
+  start), Hide, and Labels for a line or a shape.
+- The inspector (`FeatureInspectorView`): a Metadata tab (the HTML, or "No
+  Metadata", in a web view with JavaScript off; relative links read the
+  feature's file as a zip, as 5.5's `shouldInterceptRequest` reads
+  `file:///android_asset/` from a KMZ) and a Details tab
+  (`MapItemDetailsView`: name, location and altitude, remarks as HTML or
+  raw). A feature row's click in the Overlay Manager opens it too.
+
+**As 5.5, quirks included:**
+
+- The table keeps a "Name" attribute when there is a title: only names
+  starting with a lower-case "name" are left out.
+- The details' range and bearing table isn't shown (5.5 hides it since
+  3.2), nor the Send/Export row.
+- A row's Hide only hides: the eye there is `TOGGLE_VISIBILITY`, which sets
+  the feature hidden; it shows again from its row in the Overlay Manager.
+- A feature's label state lasts the session (5.5 keeps it on the feature's
+  cached map item).
+
+**How macTAK does it:**
+
+- 5.5 serves every `file:///android_asset/` request as "text/html"; macTAK
+  gives each its type by extension, so images show in WebKit.
+- The radial's blast rings and 9-line (`capability.weapons`,
+  `capability.fires`) and polar coordinates aren't in the menu: macTAK has
+  none of them yet (G3.9c left them out of the point menu too).
+- The Metadata tab's edit button comes with c3, and the Details tab's
+  gallery button with attachments (5.5's `.ATTACHMENT_URIS`), which no
+  provider macTAK uses sets.
+- The click on a point starts Range & Bearing at the point's position, not
+  at its marker; a feature doesn't move, so the line is the same.
+
+**Gate:**
+
+- `dev/g4/test/feature-details.sh` (CI): `feature-details.kml`'s Pier, Notice
+  and Fence and a GeoPackage's line, each found at its pixel with its
+  title, feature set, file and HTML (the table, and an "html" field with
+  `<BR>`); the GeoPackage's line answers from its own store, with no
+  file; empty ground finds nothing.
+- `FeatureDetailsTests` (7): the fields, a GeoPackage feature's missing eye
+  and file, a short answer, a row's details from its store, the eye, the
+  label on and off, the Raw box kept.
+- Owner hand check: PASSED (2026-12-01).
 
 ## Traps
 

@@ -107,6 +107,11 @@ public final class RangeBearingLines: ObservableObject {
     /// menu): the next click is the end.
     public func beginTool(from uid: String) { tool = .pickingEnd(.item(uid)) }
 
+    /// Starts the tool from a place (5.5's pairing line from a feature: a
+    /// shape's click point, with the start marker): the next click is the
+    /// end.
+    public func beginTool(at point: CotPoint) { tool = .pickingEnd(.point(point)) }
+
     /// Cancel: nothing is made.
     public func endTool() { tool = .off }
 

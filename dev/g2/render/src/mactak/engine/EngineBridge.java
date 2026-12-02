@@ -157,6 +157,25 @@ public final class EngineBridge {
     public static String markerAt(float x, float y, float radius) { return WindowApp.markerAt(x, y, radius); }
 
     /**
+     * The feature under a surface pixel (G4.2c2: a click on the map, as
+     * 5.5's FeatureDataStoreDeepMapItemQuery hit-tests it): "geopackage" and
+     * its file's path, or "overlays" and "", then the feature's row and its
+     * details (title, HTML, remarks, feature set, source file, editable);
+     * null for none.
+     */
+    public static String[] featureAt(float x, float y) { return WindowApp.featureAt(x, y); }
+
+    /** A feature's label on the map, by its store and id (G4.2c2, 5.5's label toggle). */
+    public static void setFeatureLabelVisible(String geoPackage, long fid, boolean visible) {
+        WindowApp.setFeatureLabelVisible(geoPackage, fid, visible);
+    }
+
+    /** A feature's details by its store ("" for the file overlays', else the GeoPackage's path) and id. */
+    public static String[] featureDetails(String geoPackage, long fid) {
+        return WindowApp.featureDetails(geoPackage, fid);
+    }
+
+    /**
      * Parse a file into the file overlays' store, or refresh it (G4.1a): 5.5's
      * {@code SpatialDbContentSource.processFile}. {@code hint} names the
      * provider ("ogr", "falconview", "MVT"). The work runs off the render

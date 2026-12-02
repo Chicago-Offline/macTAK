@@ -106,14 +106,18 @@ final class OverlayManagerModel: ObservableObject {
     let pointActions: PointActions
     let routeActions: RouteActions
     private let settings: UserDefaults
+    /// A feature row's click opens its details (G4.2c2).
+    private let featureInspector: FeatureInspector
     private let icon: (String) -> MarkerIcon?
     private var watches: [AnyCancellable] = []
     private var timer: Timer?
     private var refreshPending = false
 
     init(connections: ServerConnections, host: EngineHost, units: UnitPreferences, settings: UserDefaults,
-         pointActions: PointActions, routeActions: RouteActions, icon: @escaping (String) -> MarkerIcon?) {
+         pointActions: PointActions, routeActions: RouteActions, featureInspector: FeatureInspector,
+         icon: @escaping (String) -> MarkerIcon?) {
         self.connections = connections
+        self.featureInspector = featureInspector
         overlays = connections.overlays
         self.host = host
         self.units = units
@@ -320,6 +324,8 @@ final class OverlayManagerModel: ObservableObject {
         selected = node.uid
         goTo(feature)
         if overlays.hasVisibility(node), !overlays.isVisible(node) { overlays.setVisible(node, true) }
+        // what the feature's radial and details open here (G4.2c2)
+        featureInspector.inspect(row: feature)
     }
 
     /// FeatureHierarchyListItem.goTo (MapTouchController.goTo on its map

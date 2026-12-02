@@ -72,6 +72,7 @@ public final class EngineBridge {
     private let midGeoPackageResults, midGeoPackageRoots, midGeoPackageBounds: jmethodID
     private let midOverlayChildren, midFindOverlayFeatures, midSetOverlayFeatureVisible: jmethodID
     private let midDeleteOverlayFeature, midGeoPackageChildren, midFindGeoPackageFeatures: jmethodID
+    private let midFeatureAt, midFeatureDetails, midSetFeatureLabelVisible: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -133,6 +134,9 @@ public final class EngineBridge {
                                                      "(Ljava/lang/String;[Ljava/lang/String;DD)[Ljava/lang/String;")
         midFindGeoPackageFeatures = try jni.staticMethod(cls, "findGeoPackageFeatures",
                                                          "(Ljava/lang/String;Ljava/lang/String;DDDD)[Ljava/lang/String;")
+        midFeatureAt = try jni.staticMethod(cls, "featureAt", "(FF)[Ljava/lang/String;")
+        midFeatureDetails = try jni.staticMethod(cls, "featureDetails", "(Ljava/lang/String;J)[Ljava/lang/String;")
+        midSetFeatureLabelVisible = try jni.staticMethod(cls, "setFeatureLabelVisible", "(Ljava/lang/String;JZ)V")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -509,6 +513,38 @@ public final class EngineBridge {
         var a = [jvalue](repeating: jvalue(), count: 2)
         a[0].j = jlong(fid); a[1].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
         call { try jni.callStaticVoid(cls, midSetOverlayFeatureVisible, a) }
+    }
+
+    /// The feature under a surface pixel (G4.2c2, as 5.5's
+    /// FeatureDataStoreDeepMapItemQuery hit-tests a click) and its details,
+    /// as `FileOverlays.details` reads them; nil for none.
+    public func featureAt(x: Float, y: Float) -> [String]? {
+        var a = [jvalue](repeating: jvalue(), count: 2)
+        a[0].f = x; a[1].f = y
+        return call { try jni.callStaticStrings(cls, midFeatureAt, a) }
+    }
+
+    /// A feature's details by its GeoPackage (nil: the file overlays'
+    /// store) and id (G4.2c2); nil when gone.
+    public func featureDetails(geoPackage: String?, fid: Int64) -> [String]? {
+        call {
+            let js = try jni.newString(geoPackage ?? "")
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = js; a[1].j = jlong(fid)
+            return try jni.callStaticStrings(cls, midFeatureDetails, a)
+        }
+    }
+
+    /// A feature's label on the map (G4.2c2).
+    public func setFeatureLabelVisible(geoPackage: String?, fid: Int64, visible: Bool) {
+        call {
+            let js = try jni.newString(geoPackage ?? "")
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 3)
+            a[0].l = js; a[1].j = jlong(fid); a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
+            try jni.callStaticVoid(cls, midSetFeatureLabelVisible, a)
+        }
     }
 
     /// A feature row's delete in the file overlays' store (G4.2c).

@@ -122,6 +122,8 @@ public final class RenderSmoke {
       + "                a feature row's eye; repeatable)\n"
       + "  --delete-feature NAME  with --remove-overlay's check, delete the feature named NAME from\n"
       + "                the store (G4.2c; repeatable)\n"
+      + "  --hit-feature LAT,LON  print the feature a click on that point's pixel picks and its\n"
+      + "                details (G4.2c2: \"render-smoke: hit\" and \"render-smoke: html\"; repeatable)\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -206,6 +208,7 @@ public final class RenderSmoke {
         final java.util.List<String> featureFinds = new java.util.ArrayList<>();
         final java.util.List<String> featureHides = new java.util.ArrayList<>();
         final java.util.List<String> featureDeletes = new java.util.ArrayList<>();
+        final java.util.List<double[]> featureHits = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -255,6 +258,7 @@ public final class RenderSmoke {
                     case "--find-features": featureFinds.add(args[++i]); break;
                     case "--hide-feature": featureHides.add(args[++i]); break;
                     case "--delete-feature": featureDeletes.add(args[++i]); break;
+                    case "--hit-feature": featureHits.add(parseLatLon(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -650,6 +654,7 @@ public final class RenderSmoke {
         boolean picksHold = true;
         for (PickExpectation p : picks)
             picksHold &= p.check(scene, markers);
+        for (double[] at : featureHits) printHit(view, ctx, scene, overlays, geoPackages, at[0], at[1]);
         boolean heightsHold = true;
         for (ElevationChecks.Height e : heights)
             heightsHold &= e.check();
@@ -828,6 +833,37 @@ public final class RenderSmoke {
         } catch (IOException e) {
             return " (unreadable)";
         }
+    }
+
+    /** "LAT,LON" as two doubles. */
+    private static double[] parseLatLon(String spec) {
+        final String[] p = spec.split(",");
+        if (p.length != 2) throw new IllegalArgumentException("want LAT,LON: " + spec);
+        return new double[] {Double.parseDouble(p[0].trim()), Double.parseDouble(p[1].trim())};
+    }
+
+    /**
+     * {@code --hit-feature}: the feature a click on (lat, lon)'s pixel picks
+     * (FeatureHits, as WindowApp.featureAt): "render-smoke: hit LAT,LON:
+     * NAME (STORE) title T, set S, file F, editable 0|1", then
+     * "render-smoke: html ..." on one line; or "... none".
+     */
+    private static void printHit(GLMapView view, EglRenderContext ctx, com.atakmap.map.MapSceneModel scene,
+                                 OverlayStore overlays, GeoPackages geoPackages, double lat, double lon) {
+        final GeoPoint geo = new GeoPoint(lat, lon);
+        final android.graphics.PointF at = scene.forward(geo, (android.graphics.PointF) null);
+        final FeatureHits.Hit hit = at == null ? null
+                : FeatureHits.top(view, ctx, overlays, geoPackages, at.x, at.y, geo);
+        final String[] d = hit == null ? null : FeatureHits.details(hit, overlays, geoPackages);
+        final String where = "render-smoke: hit " + lat + "," + lon + ": ";
+        if (d == null) {
+            System.out.println(where + "none");
+            return;
+        }
+        final int m = 2 + FeatureSetRoots.CHILD_FIELDS;
+        System.out.println(where + d[3] + " (" + d[0] + ") title " + d[m] + ", set " + d[m + 3] + ", file "
+                + (d[m + 4].isEmpty() ? "-" : new File(d[m + 4]).getName()) + ", editable " + d[m + 5]);
+        System.out.println("render-smoke: html " + d[m + 1].replace("\n", "\\n"));
     }
 
     /** The names of the feature rows {@code r}, in order: "a, b", or "none". */

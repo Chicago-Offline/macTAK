@@ -292,6 +292,71 @@ public final class WindowApp {
         return sm == null || m == null ? null : m.markerAt(sm, x, y, radius);
     }
 
+    /** How long a click waits for the GL thread's hit test. */
+    private static final long HIT_TEST_WAIT_MS = 1000;
+
+    /**
+     * The feature under a surface pixel and its details (G4.2c2,
+     * {@link FeatureHits#details}); null for none, or before the first
+     * frame. The hit test runs on the GL thread; this waits for it.
+     */
+    public static String[] featureAt(float x, float y) {
+        final GLMapView v = view;
+        final EglRenderContext c = ctx;
+        final com.atakmap.map.MapSceneModel sm = scene;
+        final OverlayStore o = overlays;
+        final GeoPackages g = geoPackages;
+        if (v == null || c == null || sm == null || (o == null && g == null)) return null;
+        final double[] ground = MapPick.ground(sm, x, y);
+        if (ground == null) return null;
+        final GeoPoint geo = new GeoPoint(ground[0], ground[1]);
+        final java.util.concurrent.FutureTask<FeatureHits.Hit> task =
+                new java.util.concurrent.FutureTask<>(() -> FeatureHits.top(v, c, o, g, x, y, geo));
+        c.queueEvent(task);
+        c.requestRefresh();   // an idle map runs its queue only on a refresh
+        final FeatureHits.Hit hit;
+        try {
+            hit = task.get(HIT_TEST_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            return null;
+        }
+        return hit == null ? null : FeatureHits.details(hit, o, g);
+    }
+
+    /**
+     * A feature's label on the map (G4.2c2, 5.5's {@code labels_on} on a
+     * feature's map item): its layer's FeaturesLabelControl, on the GL
+     * thread. Nothing before the map runs or when the layer is gone.
+     */
+    public static void setFeatureLabelVisible(String geoPackage, long fid, boolean visible) {
+        final GLMapView v = view;
+        final EglRenderContext c = ctx;
+        if (v == null || c == null) return;
+        com.atakmap.map.layer.Layer layer = null;
+        if (geoPackage == null || geoPackage.isEmpty()) {
+            if (overlays != null) layer = overlays.layer();
+        } else if (geoPackages != null) {
+            for (java.util.Map.Entry<String, com.atakmap.map.layer.Layer> e : geoPackages.featureLayers())
+                if (e.getKey().equals(geoPackage)) layer = e.getValue();
+        }
+        if (layer == null) return;
+        final com.atakmap.map.layer.Layer2 target = com.atakmap.map.layer.LegacyAdapters.adapt(layer);
+        c.queueEvent(() -> v.visitControl(target,
+                (com.atakmap.map.layer.feature.control.FeaturesLabelControl ctrl) ->
+                        ctrl.setShapeLabelVisible(fid, visible),
+                com.atakmap.map.layer.feature.control.FeaturesLabelControl.class));
+        c.requestRefresh();
+    }
+
+    /** A feature's details by id (G4.2c2: a row's go-to), as {@link #featureAt} gives them; null when gone. */
+    public static String[] featureDetails(String geoPackage, long fid) {
+        return FeatureHits.details(new FeatureHits.Hit(geoPackage == null || geoPackage.isEmpty() ? null : geoPackage,
+                fid), overlays, geoPackages);
+    }
+
     /**
      * What 5.5's FOVFilter.MapState reads off the map view (G3.11b): the
      * scene's inverse at the surface's four corners and its middle (not a

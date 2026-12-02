@@ -38,6 +38,11 @@ final class EngineHost: ObservableObject {
     var onLineClick: ((RouteHit) -> Bool)?
     /// The menu for a right-click on a route line, or nil.
     var lineMenu: ((RouteHit) -> NSMenu?)?
+    /// A click on a feature of the file overlays or a GeoPackage (G4.2c2);
+    /// true when it was taken (false: the click goes on as the ground).
+    var onFeatureClick: ((FeatureDetails) -> Bool)?
+    /// A feature's right-click menu (5.5's feature radial).
+    var featureMenu: ((FeatureDetails) -> NSMenu?)?
     private var dragged: String?
     /// The file overlays (G4.1a): their store opens under its ATAK
     /// directory, and its launch scan runs once the store is open.
@@ -147,6 +152,7 @@ final class EngineHost: ObservableObject {
             onMapClick(.item(uid))
         } else if let g = ground(engine, x: x, y: y) {
             if let hit = line(engine, at: g, x: x, y: y, scale: scale), onLineClick?(hit) == true { return }
+            if let f = feature(engine, at: g, x: x, y: y), onFeatureClick?(f) == true { return }
             onMapClick(.ground(g))
         }
     }
@@ -157,6 +163,12 @@ final class EngineHost: ObservableObject {
         guard let routeLineAt, let side = ground(engine, x: x + Self.lineHitPoints * scale, y: y) else { return nil }
         let radius = Geodesy.distance(lat1: g.lat, lon1: g.lon, lat2: side.lat, lon2: side.lon)
         return routeLineAt(g, radius)
+    }
+
+    /// The feature under a surface pixel whose ground is `g` (the click
+    /// point 5.5 keeps on its map item).
+    private func feature(_ engine: EngineBridge, at g: CotPoint, x: Float, y: Float) -> FeatureDetails? {
+        engine.featureAt(x: x, y: y).flatMap { FileOverlays.details($0, clickPoint: g) }
     }
 
     /// The clickable marker under a surface pixel.
@@ -184,9 +196,9 @@ final class EngineHost: ObservableObject {
 
     private func menu(x: Float, y: Float, scale: Float) -> NSMenu? {
         if let uid = marker(x: x, y: y, scale: scale) { return markerMenu?(uid) }
-        guard let engine = markerEngine, let g = ground(engine, x: x, y: y),
-              let hit = line(engine, at: g, x: x, y: y, scale: scale) else { return nil }
-        return lineMenu?(hit)
+        guard let engine = markerEngine, let g = ground(engine, x: x, y: y) else { return nil }
+        if let hit = line(engine, at: g, x: x, y: y, scale: scale) { return lineMenu?(hit) }
+        return feature(engine, at: g, x: x, y: y).flatMap { featureMenu?($0) }
     }
 
     /// The engine, once the map runs and takes markers (G3.7b); nil before.

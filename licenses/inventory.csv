@@ -13,7 +13,7 @@ homebrew:libxml2,libxml2,2.15.4,MIT AND ISC-Veillard,https://gitlab.gnome.org/GN
 homebrew:mdbtools,MDB Tools (libmdb),1.0.1,GPL-2.0-or-later,https://github.com/mdbtools/mdbtools,Contents/Frameworks/libmdb.3.dylib,libmdb,,gpl-2.0.txt,GPL-family: rides under macTAK's GPL-3.0 via its or-later clause; MS Access reader (engine)
 homebrew:minizip,minizip,1.4,Zlib,https://github.com/madler/zlib,Contents/Frameworks/libminizip.1.dylib,libminizip,,minizip-license.txt,
 homebrew:openjpeg,OpenJPEG,2.5.4,BSD-2-Clause,https://github.com/uclouvain/openjpeg,Contents/Frameworks/libopenjp2.7.dylib,libopenjp2,,openjpeg-license.txt,JP2 codec (GDAL)
-homebrew:openssl@3,OpenSSL,3.5.9,Apache-2.0,https://www.openssl.org,Contents/Frameworks/libcrypto.3.dylib + libssl.3.dylib,libcrypto;libssl,,apache-2.0.txt,the process's single TLS library (commo and curl)
+homebrew:openssl@3,OpenSSL,3.5.10,Apache-2.0,https://www.openssl.org,Contents/Frameworks/libcrypto.3.dylib + libssl.3.dylib,libcrypto;libssl,,apache-2.0.txt,the process's single TLS library (commo and curl)
 homebrew:pcre2,PCRE2,10.49,PCRE2-licence (BSD-style),https://github.com/PCRE2Project/pcre2,Contents/Frameworks/libpcre2-8.0.dylib,libpcre2,,pcre2-license.txt,glib dependency
 homebrew:protobuf,Protocol Buffers,36.2,BSD-3-Clause,https://github.com/protocolbuffers/protobuf,Contents/Frameworks/libprotobuf-lite.36.2.0.dylib + libutf8_range.36.2.0.dylib + libutf8_validity.36.2.0.dylib,libprotobuf;libutf8,,protobuf-license.txt,commo's wire format
 homebrew:sqlite,SQLite,3.54.1,blessing,https://www.sqlite.org,Contents/Frameworks/libsqlite3.dylib,libsqlite3,,sqlite-blessing.txt,the one runtime for engine + GDAL + PROJ + SpatiaLite

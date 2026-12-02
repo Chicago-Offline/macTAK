@@ -1327,7 +1327,10 @@ drop-down.
 - `FeatureDetailsTests` (7): the fields, a GeoPackage feature's missing eye
   and file, a short answer, a row's details from its store, the eye, the
   label on and off, the Raw box kept.
-- Owner hand check: PASSED (2026-12-01).
+- Owner hand check: PASSED (2026-12-01). The 5.5-parity changes (#303),
+  PASSED 2026-12-02: a web icon (served after 5 s) stays blank in its row
+  and shows when the row redraws; a KMZ's Metadata tab shows its own
+  image.
 
 ## Traps
 

@@ -1,0 +1,57 @@
+--- a/tmp/takeng-src/cpp/renderer/feature/GLBatchGeometryFeatureDataStoreRenderer3.cpp
++++ b/tmp/takeng-src/cpp/renderer/feature/GLBatchGeometryFeatureDataStoreRenderer3.cpp
+@@ -62,6 +62,31 @@
+         std::map<const RenderContext *, std::vector<GLuint>> value;
+         Mutex mutex;
+     } discardBuffers;
++
++    // macTAK (#298): the discard list is one per render context, shared by
++    // every feature renderer, but each renderer unmaps only the buffers it
++    // queued itself. A buffer another renderer still has mapped (a batch it
++    // replaced before its next draw) stays listed until that renderer's
++    // drawImpl unmaps it; deleting it here made that unmap bind a deleted
++    // name: GL_INVALID_OPERATION ("Buffer is not mapped" on ANGLE), seen
++    // with a GeoPackage's renderer beside the file overlays'.
++    void deleteUnmappedDiscards(std::vector<GLuint> &discards)
++    {
++        std::vector<GLuint> mapped;
++        std::vector<GLuint> unmapped;
++        for (const auto handle : discards) {
++            GLint isMapped = GL_FALSE;
++            if (glIsBuffer(handle)) {
++                glBindBuffer(GL_ARRAY_BUFFER, handle);
++                glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_MAPPED, &isMapped);
++            }
++            (isMapped ? mapped : unmapped).push_back(handle);
++        }
++        glBindBuffer(GL_ARRAY_BUFFER, GL_NONE);
++        if (!unmapped.empty())
++            glDeleteBuffers((GLsizei)unmapped.size(), unmapped.data());
++        discards.swap(mapped);
++    }
+     struct IconLoaderRef
+     {
+         StringMap<AsyncBitmapLoader2::Task> *loading{nullptr};
+@@ -541,8 +566,7 @@
+             // ("Buffer is not mapped" on ANGLE), and on GL ES the bind
+             // recreated each name as a buffer nothing deletes.
+             unmapMappedBuffers();
+-            glDeleteBuffers((GLsizei)discardBuffers.value[renderCtx].size(), discardBuffers.value[renderCtx].data());
+-            discardBuffers.value[renderCtx].clear();
++            deleteUnmappedDiscards(discardBuffers.value[renderCtx]);
+         }
+     }
+     if(renderPass&GLGlobeBase::Sprites)
+@@ -619,9 +643,9 @@
+     Lock bl(discardBuffers.mutex);
+     auto renderCtx = &surface;
+     if(!discardBuffers.value.empty()) {
+-        glDeleteBuffers((GLsizei)discardBuffers.value[renderCtx].size(), discardBuffers.value[renderCtx].data());
+-        discardBuffers.value[renderCtx].clear();
+-        discardBuffers.value.erase(renderCtx);
++        deleteUnmappedDiscards(discardBuffers.value[renderCtx]);
++        if (discardBuffers.value[renderCtx].empty())
++            discardBuffers.value.erase(renderCtx);
+     }
+ }
+ int GLBatchGeometryFeatureDataStoreRenderer3::getRenderPass() NOTHROWS

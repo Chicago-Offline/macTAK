@@ -180,7 +180,7 @@ Rungs, each independently demoable (highest-value first):
 3. Callsign-aware tooling: range/bearing, measure, geofences
 4. External GPS / Bluetooth (CoreBluetooth replacing Android BT stack)
 5. TAK Server-specific features (missions, data packages, subscriptions)
-6. Plugin story — **explicitly out of scope**: ATAK's Android plugin SDK (`pluginsdk.zip`) produces APK-bound artifacts that cannot run natively; provide a macOS-native extension API instead (documented divergence)
+6. Plugin story — **explicitly out of scope**: ATAK's Android plugin SDK (`pluginsdk.zip`) produces APK-bound artifacts that cannot run natively; provide a macOS-native extension API instead (documented divergence). Database encryption comes as such a plugin, as 5.5 loads its encryption system component (`com.atakmap.app.flavor.encryption.*`, which replaces the file IO provider): SQLCipher keys on 5.5's encrypted app databases (chat, saved map items, the contacts filter, breadcrumbs) and, with it, 5.5's stock `ATAKFileIOProvider` check that closes a corrupt one. macTAK has neither before then (owner, 2026-12-02)
 7. Full tool-by-tool port of the long tail (`maps`, `widgets`, `importfiles/sort`, `routes`, `layers` packages — the 492K-LOC app tax)
 
 Each rung re-estimates against upstream. The baseline is `TAK-Product-Center/atak-civ` 5.5.1.10 @ `9f6893d` since the 2026-11-11 re-pin (4.6.0.5 @ `889eee2` before it). Upstream has resumed: the public source now lives at `TAK-Product-Center/atak-civ` (5.5.1.10, December 2025), and store builds are 5.6 or later. **2026-11-11:** [rebase-study-5.5.md](rebase-study-5.5.md) measures the move to 5.5 and recommends rebasing in stages before G3.

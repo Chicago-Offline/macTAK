@@ -115,6 +115,8 @@ public final class WindowApp {
     private static volatile OverlayStore overlays;
     /** The GeoPackage feature layers (G4.2b), once open; null before and after. */
     private static volatile GeoPackages geoPackages;
+    /** A click's feature hit test (G4.2c2), its queries kept for the session as 5.5 keeps them. */
+    private static volatile FeatureHits featureHits;
     /** What the GeoPackage imports came to (G4.2b): path, result each. */
     private static final java.util.concurrent.ConcurrentLinkedQueue<String[]> geoPackageDone =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -304,14 +306,13 @@ public final class WindowApp {
         final GLMapView v = view;
         final EglRenderContext c = ctx;
         final com.atakmap.map.MapSceneModel sm = scene;
-        final OverlayStore o = overlays;
-        final GeoPackages g = geoPackages;
-        if (v == null || c == null || sm == null || (o == null && g == null)) return null;
+        final FeatureHits hits = featureHits;
+        if (v == null || c == null || sm == null || hits == null) return null;
         final double[] ground = MapPick.ground(sm, x, y);
         if (ground == null) return null;
         final GeoPoint geo = new GeoPoint(ground[0], ground[1]);
         final java.util.concurrent.FutureTask<FeatureHits.Hit> task =
-                new java.util.concurrent.FutureTask<>(() -> FeatureHits.top(v, c, o, g, x, y, geo));
+                new java.util.concurrent.FutureTask<>(() -> hits.top(v, c, x, y, geo));
         c.queueEvent(task);
         c.requestRefresh();   // an idle map runs its queue only on a refresh
         final FeatureHits.Hit hit;
@@ -323,7 +324,7 @@ public final class WindowApp {
         } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
             return null;
         }
-        return hit == null ? null : FeatureHits.details(hit, o, g);
+        return hit == null ? null : hits.details(hit);
     }
 
     /**
@@ -391,8 +392,8 @@ public final class WindowApp {
 
     /**
      * An http(s) icon's PNG bytes for the Overlay Manager (G4.2c1, {@link
-     * RemoteIcons#icon}): the bytes once loaded, empty while loading, null
-     * when it can't be loaded or the map isn't up.
+     * RemoteIcons#icon}): empty on the first ask, the bytes (loaded again)
+     * once loaded, else null, as before the map is up.
      */
     public static byte[] remoteIcon(String uri) { return RemoteIcons.icon(ctx, uri); }
 
@@ -744,6 +745,7 @@ public final class WindowApp {
                 final GeoPackages g = new GeoPackages(new File(atakDir));
                 globe.addLayer(g.layer());
                 geoPackages = g;
+                featureHits = new FeatureHits(o, g);
                 overlayWork.execute(() -> {
                     g.loadImports();
                     g.loadOverlays(new File(atakDir, OverlayStore.OVERLAYS));
@@ -1448,6 +1450,7 @@ public final class WindowApp {
         overlays = null;
         final GeoPackages g = geoPackages;
         geoPackages = null;
+        featureHits = null;
         // a parse still running holds the store: leave it to the process exit
         if (!idle) System.err.println(TAG + ": overlay work still running at teardown; store left open");
         else {

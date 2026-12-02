@@ -124,6 +124,8 @@ public final class RenderSmoke {
       + "                the store (G4.2c; repeatable)\n"
       + "  --hit-feature LAT,LON  print the feature a click on that point's pixel picks and its\n"
       + "                details (G4.2c2: \"render-smoke: hit\" and \"render-smoke: html\"; repeatable)\n"
+      + "  --metadata-entry FILE URL  print what a feature of FILE's Metadata tab gets for URL\n"
+      + "                (G4.2c2, 5.5's shouldInterceptRequest; repeatable)\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -209,6 +211,7 @@ public final class RenderSmoke {
         final java.util.List<String> featureHides = new java.util.ArrayList<>();
         final java.util.List<String> featureDeletes = new java.util.ArrayList<>();
         final java.util.List<double[]> featureHits = new java.util.ArrayList<>();
+        final java.util.List<String[]> metadataEntries = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -259,6 +262,7 @@ public final class RenderSmoke {
                     case "--hide-feature": featureHides.add(args[++i]); break;
                     case "--delete-feature": featureDeletes.add(args[++i]); break;
                     case "--hit-feature": featureHits.add(parseLatLon(args[++i])); break;
+                    case "--metadata-entry": metadataEntries.add(new String[] {args[++i], args[++i]}); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -654,7 +658,11 @@ public final class RenderSmoke {
         boolean picksHold = true;
         for (PickExpectation p : picks)
             picksHold &= p.check(scene, markers);
-        for (double[] at : featureHits) printHit(view, ctx, scene, overlays, geoPackages, at[0], at[1]);
+        if (!featureHits.isEmpty()) {
+            final FeatureHits hits = new FeatureHits(overlays, geoPackages);
+            for (double[] at : featureHits) printHit(view, ctx, scene, hits, at[0], at[1]);
+        }
+        for (String[] e : metadataEntries) printMetadataEntry(e[0], e[1]);
         boolean heightsHold = true;
         for (ElevationChecks.Height e : heights)
             heightsHold &= e.check();
@@ -849,12 +857,12 @@ public final class RenderSmoke {
      * "render-smoke: html ..." on one line; or "... none".
      */
     private static void printHit(GLMapView view, EglRenderContext ctx, com.atakmap.map.MapSceneModel scene,
-                                 OverlayStore overlays, GeoPackages geoPackages, double lat, double lon) {
+                                 FeatureHits hits, double lat, double lon) {
         final GeoPoint geo = new GeoPoint(lat, lon);
         final android.graphics.PointF at = scene.forward(geo, (android.graphics.PointF) null);
         final FeatureHits.Hit hit = at == null ? null
-                : FeatureHits.top(view, ctx, overlays, geoPackages, at.x, at.y, geo);
-        final String[] d = hit == null ? null : FeatureHits.details(hit, overlays, geoPackages);
+                : hits.top(view, ctx, at.x, at.y, geo);
+        final String[] d = hit == null ? null : hits.details(hit);
         final String where = "render-smoke: hit " + lat + "," + lon + ": ";
         if (d == null) {
             System.out.println(where + "none");
@@ -864,6 +872,18 @@ public final class RenderSmoke {
         System.out.println(where + d[3] + " (" + d[0] + ") title " + d[m] + ", set " + d[m + 3] + ", file "
                 + (d[m + 4].isEmpty() ? "-" : new File(d[m + 4]).getName()) + ", editable " + d[m + 5]);
         System.out.println("render-smoke: html " + d[m + 1].replace("\n", "\\n"));
+    }
+
+    /**
+     * {@code --metadata-entry FILE URL}: what a feature's Metadata tab gets
+     * for a request (EngineBridge.metadataEntry, 5.5's
+     * shouldInterceptRequest): "render-smoke: metadata-entry NAME URL: N
+     * bytes", or "... none" when the web view loads the app's asset instead.
+     */
+    private static void printMetadataEntry(String file, String url) {
+        final byte[] bytes = mactak.engine.EngineBridge.metadataEntry(file, url);
+        System.out.println("render-smoke: metadata-entry " + new File(file).getName() + " " + url + ": "
+                + (bytes == null ? "none" : bytes.length + " bytes"));
     }
 
     /** The names of the feature rows {@code r}, in order: "a, b", or "none". */

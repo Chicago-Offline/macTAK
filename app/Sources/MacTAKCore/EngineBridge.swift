@@ -64,7 +64,7 @@ public final class EngineBridge {
     private let midSymbolPng, midCanRenderSymbol: jmethodID
     private let midPutMarker, midRemoveMarker, midMarkersReady, midSelfIconUri: jmethodID
     private let midPutLine, midGroundAt, midMarkerAt, midAltitudeSource: jmethodID
-    private let midViewState, midAsset, midGoTo, midZipEntry, midRemoteIcon: jmethodID
+    private let midViewState, midAsset, midGoTo, midZipEntry, midRemoteIcon, midMetadataEntry: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
     private let midOgrDriverName: jmethodID
@@ -107,6 +107,7 @@ public final class EngineBridge {
         midAsset = try jni.staticMethod(cls, "asset", "(Ljava/lang/String;)[B")
         midZipEntry = try jni.staticMethod(cls, "zipEntry", "(Ljava/lang/String;)[B")
         midRemoteIcon = try jni.staticMethod(cls, "remoteIcon", "(Ljava/lang/String;)[B")
+        midMetadataEntry = try jni.staticMethod(cls, "metadataEntry", "(Ljava/lang/String;Ljava/lang/String;)[B")
         midGoTo = try jni.staticMethod(cls, "goTo", "([DDZZ)V")
         midAddOverlay = try jni.staticMethod(cls, "addOverlay", "(Ljava/lang/String;Ljava/lang/String;)V")
         midRemoveOverlay = try jni.staticMethod(cls, "removeOverlay", "(Ljava/lang/String;)V")
@@ -347,10 +348,32 @@ public final class EngineBridge {
         }
     }
 
+    /// The Metadata tab's base URL, 5.5's `file:///android_asset/`.
+    public static let metadataBase = "file:///android_asset/"
+
+    /// A Metadata tab request's answer from the feature's file (G4.2c2), as
+    /// 5.5's `shouldInterceptRequest` gives it: the entry at the URL's path
+    /// under `metadataBase` in the file read as a zip; nil when there is
+    /// none, for the web view to load the app's own asset.
+    public func metadataEntry(file: String, url: String) -> [UInt8]? {
+        call {
+            let jf = try jni.newString(file)
+            defer { jni.deleteLocalRef(jf) }
+            let ju = try jni.newString(url)
+            defer { jni.deleteLocalRef(ju) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = jf
+            a[1].l = ju
+            return try jni.callStaticBytes(cls, midMetadataEntry, a)
+        }
+    }
+
     /// An http(s) icon's PNG bytes, as 5.5's `ATAKUtilities.setIcon` loads
-    /// one for a list row (G4.2c1), without waiting: the bytes once loaded,
-    /// empty while it loads (the first ask starts it), nil when it can't be
-    /// loaded (tried once a session).
+    /// one for a list row (G4.2c1): the first ask starts loading it and
+    /// gives empty; once loaded, each ask loads it again through the bitmap
+    /// loader (blocking, from its cache) and gives its bytes; nil while it
+    /// loads, after it failed (tried once a session), or when that reload
+    /// fails.
     public func remoteIcon(_ uri: String) -> [UInt8]? {
         call {
             let js = try jni.newString(uri)

@@ -1193,9 +1193,12 @@ shows nothing while it loads, and is tried once a session; a failed one
 stays blank until a relaunch. The cache is 5.5's file, seeded with 5.5's
 100 Google Earth icons (`maps.google.com/mapfiles/kml/...`), so those show
 offline; the map's own icons share it. HTTPS certificates are checked (the
-JVM's default), as G4.1d's remote import checks them. One difference: 5.5
-loads a loaded icon again through the loader on each bind; macTAK keeps
-its bytes. Asset, base64 and file icons show too.
+JVM's default), as G4.1d's remote import checks them. As 5.5, only each
+URI's status is kept: once loaded, each draw of its row loads it again
+through the loader (from the cache, for an icon under 128x128), and its
+row isn't redrawn when it arrives (5.5 has nothing that reacts to
+`ICON_LOADING`); it shows the next time the row draws. Asset, base64 and
+file icons show too.
 
 **Gate:**
 
@@ -1233,9 +1236,15 @@ drop-down.
 
 - `FeatureHits`: 5.5's `deepHitTestItemsImpl`. A click's pixel goes to each
   feature layer's `HitTestControl` (the renderer's own test, 32 pixels
-  across, limit 1) on the GL thread. The GeoPackages' layers are asked
-  first, the last drawn first, then the file overlays' layer: the layer
-  drawn on top answers.
+  across, limit 1) on the GL thread, in 5.5's order
+  (`RootMapGroup.deepHitTest`): the overlays' queries run in their
+  `IdentityHashMap`'s order, the file overlays' and the GeoPackages', so
+  which goes first is fixed for a launch but not from one launch to the
+  next, and the first with a hit ends it. The GeoPackages' query asks
+  every GeoPackage (`GeoPackageMapItemQuery`), and the hits are sorted by
+  `ZORDER_HITTEST_COMPARATOR`: a point (a Marker, z-order -99) before a
+  line or shape (2), then the newest map item (each layer keeps its
+  features' map items in an LRU of 100 while their version holds).
 - `FeatureSetRoots.addDetails` and `FeatureMetadata`: `featureToMapItem`'s
   metadata. The feature's row (c1's fields), then its title (its name, else
   its name attribute, else "[Unnamed]"), the Metadata HTML and the remarks
@@ -1269,7 +1278,9 @@ drop-down.
 - The inspector (`FeatureInspectorView`): a Metadata tab (the HTML, or "No
   Metadata", in a web view with JavaScript off; relative links read the
   feature's file as a zip, as 5.5's `shouldInterceptRequest` reads
-  `file:///android_asset/` from a KMZ) and a Details tab
+  `file:///android_asset/` from a KMZ, `EngineBridge.metadataEntry`, as
+  text/html whatever it is; else the app's own asset at that path, as
+  Android's WebView loads `file:///android_asset/` itself) and a Details tab
   (`MapItemDetailsView`: name, location and altitude, remarks as HTML or
   raw). A feature row's click in the Overlay Manager opens it too.
 
@@ -1283,11 +1294,15 @@ drop-down.
   the feature hidden; it shows again from its row in the Overlay Manager.
 - A feature's label state lasts the session (5.5 keeps it on the feature's
   cached map item).
+- Every `file:///android_asset/` request a feature's file answers is
+  "text/html" (WebKit still shows an image so typed, as Android's WebView
+  does), read whole through takkernel's `ZipVirtualFile`, whose stream of a
+  stored (uncompressed) entry ends at 16384 bytes, in 5.5 too.
+- Which store a click tries first, the file overlays' or the GeoPackages',
+  changes from launch to launch, as 5.5's `IdentityHashMap` order does.
 
 **How macTAK does it:**
 
-- 5.5 serves every `file:///android_asset/` request as "text/html"; macTAK
-  gives each its type by extension, so images show in WebKit.
 - The radial's blast rings and 9-line (`capability.weapons`,
   `capability.fires`) and polar coordinates aren't in the menu: macTAK has
   none of them yet (G3.9c left them out of the point menu too).
@@ -1303,7 +1318,12 @@ drop-down.
   and Fence and a GeoPackage's line, each found at its pixel with its
   title, feature set, file and HTML (the table, and an "html" field with
   `<BR>`); the GeoPackage's line answers from its own store, with no
-  file; empty ground finds nothing.
+  file; empty ground finds nothing. A second GeoPackage's line crossing
+  the first, drawn on top: a click where only it is makes its map item
+  first, so on the crossing the first line's, newer, wins (it fails under
+  the old "drawn on top first" order, checked by A/B). The Metadata tab's
+  answer (`--metadata-entry`): a KMZ's 5 MB deflated entry whole, none
+  from a plain KML or for an entry the KMZ hasn't.
 - `FeatureDetailsTests` (7): the fields, a GeoPackage feature's missing eye
   and file, a short answer, a row's details from its store, the eye, the
   label on and off, the Raw box kept.

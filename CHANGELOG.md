@@ -128,6 +128,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Feature clicks, the Metadata tab and web icons now behave as in ATAK
+  5.5 (G4.2c1, G4.2c2), where they had differed:
+  - A click's hit test runs 5.5's order. The file overlays and the
+    GeoPackages are tried in an order fixed for a launch (5.5's
+    `IdentityHashMap`), every GeoPackage is asked, and the hits sort by
+    z-order, then the newest map item. Before, the GeoPackage drawn on top
+    always won.
+  - The Metadata tab answers a request from the feature's file as
+    text/html, read whole (there was a 4 MB cap). A plain KML, or a
+    missing entry, falls back to the app's own asset at that path, as
+    Android's WebView loads `file:///android_asset/`.
+  - A KMZ's icons are read whole too (the same 4 MB cap is gone).
+  - A web icon keeps only its status. Once loaded, it's loaded again
+    through the bitmap loader on each draw, and its row isn't redrawn
+    when it arrives.
 - The app's map no longer opens on a bundled vector layer (G4.1a): its
   overlays are the files in its ATAK directory's `overlays/` and store,
   as in 5.5. `app/bundle.sh` drops `--layer` and the San Francisco

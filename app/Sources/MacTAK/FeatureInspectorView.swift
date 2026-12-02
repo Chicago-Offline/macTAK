@@ -17,6 +17,7 @@
 
 import AppKit
 import MacTAKComms
+import MacTAKCore
 import MacTAKCot
 import SwiftUI
 import UniformTypeIdentifiers
@@ -145,11 +146,15 @@ struct FeatureInspectorView: View {
     }
 }
 
-/// The Metadata tab's web view: 5.5's WebView with JavaScript off, its
-/// base `file:///android_asset/`, whose requests it answers from the
-/// feature's file as a zip (a KMZ's own images); here a scheme of our own.
+/// The Metadata tab's web view: 5.5's WebView with JavaScript off and its
+/// base `file:///android_asset/`, here a scheme of our own standing for it.
+/// A request under the base is answered as 5.5's `shouldInterceptRequest`
+/// answers it (`EngineBridge.metadataEntry`): the entry of the feature's
+/// file read as a zip, always as text/html; else the web view's own load of
+/// `file:///android_asset/`, the app's assets (`EngineBridge.asset`).
 struct FeatureMetadataView: NSViewRepresentable {
     static let scheme = "mactak-asset"
+    static let base = scheme + ":///"
     let html: String
     let file: String?
     let host: EngineHost
@@ -166,13 +171,17 @@ struct FeatureMetadataView: NSViewRepresentable {
         context.coordinator.host = host
         guard context.coordinator.loaded != html else { return }
         context.coordinator.loaded = html
-        view.loadHTMLString(html, baseURL: URL(string: Self.scheme + ":///"))
+        view.loadHTMLString(html, baseURL: URL(string: Self.base))
     }
 
     func makeCoordinator() -> Assets { Assets() }
 
-    /// shouldInterceptRequest: a request under the base is the entry of
-    /// the feature's file by that path; nothing when it isn't a zip.
+    /// A request's URL as 5.5's WebView sees it: under `file:///android_asset/`.
+    static func androidURL(_ url: URL) -> String {
+        let s = url.absoluteString
+        return s.hasPrefix(base) ? EngineBridge.metadataBase + s.dropFirst(base.count) : s
+    }
+
     @MainActor
     final class Assets: NSObject, WKURLSchemeHandler {
         var file: String?
@@ -180,14 +189,26 @@ struct FeatureMetadataView: NSViewRepresentable {
         var loaded: String?
 
         func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-            guard let url = task.request.url, let file, let host,
-                  let bytes = host.zipEntry("zip://" + file + "!/" + url.path.drop { $0 == "/" }) else {
+            guard let url = task.request.url, let host else {
                 task.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
-            let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "text/html"
-            task.didReceive(URLResponse(url: url, mimeType: type, expectedContentLength: bytes.count,
-                                        textEncodingName: "utf-8"))
+            if let file, let bytes = host.metadataEntry(file: file, url: FeatureMetadataView.androidURL(url)) {
+                // 5.5: new WebResourceResponse("text/html", UTF-8, …) whatever the entry
+                respond(task, url, bytes, mimeType: "text/html", encoding: "utf-8")
+            } else if let bytes = host.asset(String(url.path.drop { $0 == "/" })) {
+                // the web view's own file:///android_asset/ load, typed by its name
+                let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                respond(task, url, bytes, mimeType: type ?? "application/octet-stream", encoding: nil)
+            } else {
+                task.didFailWithError(URLError(.fileDoesNotExist))
+            }
+        }
+
+        private func respond(_ task: any WKURLSchemeTask, _ url: URL, _ bytes: [UInt8], mimeType: String,
+                             encoding: String?) {
+            task.didReceive(URLResponse(url: url, mimeType: mimeType, expectedContentLength: bytes.count,
+                                        textEncodingName: encoding))
             task.didReceive(Data(bytes))
             task.didFinish()
         }

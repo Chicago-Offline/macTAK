@@ -113,22 +113,20 @@ public final class EngineBridge {
 
     /**
      * An http(s) icon's PNG bytes, as 5.5's {@code ATAKUtilities.setIcon}
-     * loads one for a list row (G4.2c1), without waiting: the bytes once
-     * loaded, an empty array while it loads (the first ask starts it), null
-     * when it can't be loaded (tried once a session).
+     * loads one for a list row (G4.2c1), {@link
+     * mactak.render.RemoteIcons#icon}: empty on the first ask, which starts
+     * the load; the bytes, loaded again, on each ask once loaded; null
+     * otherwise.
      */
     public static byte[] remoteIcon(String uri) { return WindowApp.remoteIcon(uri); }
-
-    /** The most of a zip entry {@link #zipEntry} reads. */
-    static final int ZIP_ENTRY_LIMIT = 4 << 20;
 
     /**
      * A zip entry's bytes, for a {@code zip://ARCHIVE!/ENTRY} icon URI (G4.2c1:
      * a KMZ's own icons in the Overlay Manager's feature rows), as 5.5's
      * {@code GLBitmapLoader.ZipBitmapLoaderSpi.openStream} reads one: the
-     * URI's path split at its '!', the entry after "!/". Null when it isn't
-     * such a URI, the archive or entry isn't there, or it is over
-     * {@link #ZIP_ENTRY_LIMIT}. Local files only: nothing is fetched.
+     * URI's path split at its '!', the entry after "!/", read whole. Null
+     * when it isn't such a URI, or the archive or entry isn't there. Local
+     * files only: nothing is fetched.
      */
     public static byte[] zipEntry(String uri) {
         if (uri == null || !uri.startsWith("zip:")) return null;
@@ -143,12 +141,34 @@ public final class EngineBridge {
         if (bang < 0 || path.length() < bang + 2) return null;
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(path.substring(0, bang))) {
             final java.util.zip.ZipEntry entry = zip.getEntry(path.substring(bang + 2));
-            if (entry == null || entry.getSize() > ZIP_ENTRY_LIMIT) return null;
+            if (entry == null) return null;
             try (java.io.InputStream in = zip.getInputStream(entry)) {
-                final byte[] bytes = in.readNBytes(ZIP_ENTRY_LIMIT + 1);
-                return bytes.length > ZIP_ENTRY_LIMIT ? null : bytes;
+                return in.readAllBytes();
             }
         } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** The Metadata tab's base URL (5.5's {@code loadDataWithBaseURL}). */
+    public static final String METADATA_BASE = "file:///android_asset/";
+
+    /**
+     * A request of a feature's Metadata tab (G4.2c2), as 5.5's
+     * {@code FeaturesDetailsDropdownReceiver.shouldInterceptRequest}
+     * answers one: under {@link #METADATA_BASE}, the entry of that path in
+     * the feature's file read as a zip ({@code ZipVirtualFile}), its file
+     * name sanitized first. Null, as 5.5 returns, when the request isn't
+     * under the base, the feature has no file, or the file or entry can't be
+     * read: the web view then loads the URL itself, the app's own asset.
+     */
+    public static byte[] metadataEntry(String file, String url) {
+        if (url == null || !url.startsWith(METADATA_BASE) || file == null) return null;
+        final String fName = com.atakmap.coremap.filesystem.FileSystemUtils.sanitizeWithSpacesAndSlashes(file);
+        final String entry = url.replaceAll(METADATA_BASE, "");
+        try (java.io.InputStream in = new com.atakmap.io.ZipVirtualFile(fName, entry).openStream()) {
+            return in.readAllBytes();
+        } catch (Exception e) {   // 5.5: "general exception occurred"
             return null;
         }
     }

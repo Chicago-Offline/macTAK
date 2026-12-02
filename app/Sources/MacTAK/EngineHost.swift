@@ -127,9 +127,15 @@ final class EngineHost: ObservableObject {
         return engine?.zipEntry(uri)
     }
 
-    /// An http(s) icon (G4.2c1), as `EngineBridge.remoteIcon` gives it:
-    /// empty while it loads; nil until the map runs, or when it can't be
-    /// loaded.
+    /// A Metadata tab request's entry in the feature's file (G4.2c2,
+    /// `EngineBridge.metadataEntry`); nil until the map runs.
+    func metadataEntry(file: String, url: String) -> [UInt8]? {
+        guard state == .running else { return nil }
+        return engine?.metadataEntry(file: file, url: url)
+    }
+
+    /// An http(s) icon (G4.2c1), as `EngineBridge.remoteIcon` gives it;
+    /// nil until the map runs.
     func remoteIcon(_ uri: String) -> [UInt8]? {
         guard state == .running else { return nil }
         return engine?.remoteIcon(uri)

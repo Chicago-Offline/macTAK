@@ -9518,7 +9518,7 @@ Public License instead of this License.
  */
 ```
 
-## OpenSSL — 3.5.9
+## OpenSSL — 3.5.10
 
 - SPDX / terms: Apache-2.0
 - Origin: https://www.openssl.org

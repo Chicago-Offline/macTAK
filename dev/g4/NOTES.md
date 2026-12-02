@@ -1171,7 +1171,7 @@ the kernel's `Utils.isFeatureVisible`, and the click in
   with the same id in two stores (here the first found; 5.5's map keeps
   the last).
 - A feature row has no pan or send button (`getExtraView` hides them); its
-  edit button comes with c3. A GeoPackage's feature has no eye and no
+  edit button came with c3. A GeoPackage's feature has no eye and no
   delete, but goes to.
 - A point goes to as a Marker (fitted into 1/18th of the view and
   focused), anything else as a shape (fitted). The radial and details 5.5
@@ -1306,8 +1306,8 @@ drop-down.
 - The radial's blast rings and 9-line (`capability.weapons`,
   `capability.fires`) and polar coordinates aren't in the menu: macTAK has
   none of them yet (G3.9c left them out of the point menu too).
-- The Metadata tab's edit button comes with c3, and the Details tab's
-  gallery button with attachments (5.5's `.ATTACHMENT_URIS`), which no
+- The Metadata tab's edit button came with c3. The Details tab's gallery
+  button comes with attachments (5.5's `.ATTACHMENT_URIS`), which no
   provider macTAK uses sets.
 - The click on a point starts Range & Bearing at the point's position, not
   at its marker; a feature doesn't move, so the line is the same.
@@ -1331,6 +1331,135 @@ drop-down.
   PASSED 2026-12-02: a web icon (served after 5 s) stays blank in its row
   and shows when the row redraws; a KMZ's Metadata tab shows its own
   image.
+
+## G4.2c3 as built (`g4/feature-edit`)
+
+5.5's style editor, read from `com.atakmap.android.features`:
+`FeatureEditDropdownReceiver` (its three `show`s), `FeatureEditDetailsView`
+(`setRequests`, `_addStyleFromFeature`, `_setVisibleElements`, `_getColor`,
+the `_update*` methods, `requestUpdate` and `UpdateRequest`, the four
+`StyleModifier`s and `modifyCompositeStyle`, the icon adapters),
+`FeatureEditRequest`, `FeatureEditListUserSelect` (`accept`,
+`processUserSelections`, `merge`), the edit buttons of
+`FeatureHierarchyListItem` and `FeatureSetHierarchyListItem` (with
+`getFeatureQueryParams`), `FeaturesDetailsDropdownReceiver.editStyle`,
+`HierarchyListReceiver.multiselectPrompt`, `HierarchyListAdapter`'s
+selected paths, `gui/ColorPalette` and `ColorPicker`, layout
+`edit_feature_view`, and the kernel's `GLBitmapLoader` resource loader.
+
+**The engine** (`dev/g2/render`):
+
+- `FeatureEdits`: `FeatureEditRequest` (a store and a query, its equality
+  and hash as 5.5's), the requests each way in builds (`feature`,
+  `rowEdit`, `selectedFolder`, `selectedType`), Multi-Select's `merged`,
+  and `Session`, the view without its views: `open` is `setRequests` (the
+  styles of every feature found, which controls show; null when a query
+  fails), `state` what the views show, and `thickness`, `opacity`,
+  `color`, `icon` the four changes, each sent to every feature on an
+  8-thread pool (`UpdateRequest`, 15 ms between requests).
+- `OverlayStore.editRequests`: the app's description of what it edits
+  ("feature", "row", "folder", "type") as requests on the file overlays'
+  store, merged.
+- `WindowApp` (`EngineBridge`): `featureEditOpen`, `featureEditChange`,
+  `featureEditClose`, the open editors by id; each change written posts an
+  "edit" result, and the Overlay Manager rebuilds.
+- `DrawableIcons`: the "android.resource" icons the editor writes, by name
+  (below), registered over the engine's loader for that scheme, and
+  `EngineBridge.drawable` for the app. The bitmaps are 5.5's
+  (`resources/res/drawable`: the four markers, green_flag, sensor,
+  ic_menu_binos, and the Spot Map selectors' nine-patch default images,
+  for the picker only).
+- `RenderSmoke --edit KIND TARGET WHAT VALUE` and `--expect-edited-run`.
+
+**The app** (`MacTAKCot`, `MacTAKComms`, `MacTAK`):
+
+- `FeatureEditor`: the three ways in (`edit(feature:)`, `edit(row:)` with
+  its 500-feature limit, `edit(selection:)` titled "Edit Features"), the
+  toasts, the four changes, `close`; which rows Edit Features takes
+  (`accepts`), what it edits of the checked rows (`targets`: the highest
+  checked), which rows have the edit button; the icon dialog's pages and
+  the page kept (`feature.editor.iconset.page`). `ColorPaletteState` is
+  5.5's palette as the editor opens it.
+- `FeatureEditorView`: the editor in the inspector column, over the
+  details it may be opened from (5.5's drop-down over the details'), with
+  Done to close it. `ColorPaletteView` ("Select A Color": the grid, the
+  preview, Custom, Opacity), `CustomColorDialog` (R, G, B),
+  `IconsetDialog`, `FeatureEditToast` (`Toast.LENGTH_LONG`, over the map).
+- The details' Metadata tab has the edit button; a folder row and a
+  feature row of the file overlays' store have one; Multi-Select is a
+  menu, "Choose Multi-Select Action": Edit Features and Delete.
+- `OverlayTree.Node.contentType`: a folder row's list type, for the edit
+  button's MVT rule.
+- A drawable that macTAK ships shows as its bitmap in a row
+  (`IconCache`, `getUriBitmap`'s resource case); one it doesn't, and that
+  no symbol stands for, shows nothing.
+
+**As 5.5, quirks included:**
+
+- The details' edit button is always there and opens the file overlays'
+  store by the feature's id, whatever store the feature is in (5.5's XXX
+  in `editStyle`). A GeoPackage feature's id isn't in it, so the editor
+  opens with only the colour button and changes nothing; if a file
+  overlay's feature has the same id, that one is edited.
+- A folder row's edit button edits its own feature set when it has one,
+  not the folders below it; with none, every set below it. Its 500 limit
+  is the folder's descendant count; Multi-Select has none.
+- The editor shows the last feature's value of each kind; a request that
+  finds nothing still opens it. The colour button takes the last shown
+  control's colour (icon, then stroke, then fill), and only a colour
+  change changes it (not Opacity). The palette opens on the icon's colour,
+  else the fill's, else the stroke's. The thickness bar opens at
+  `(width - 1) * 10`, cut to a whole number.
+- Each change cancels the one of the same editor still going, whatever it
+  changed (`UpdateRequest`'s hash is its requests'): a colour still being
+  written stops when the thickness moves.
+- A grid colour is chosen opaque, as it is. The palette's Opacity and
+  Custom only change the preview, which is chosen by clicking it, and then
+  the stroke takes that alpha too. A colour keeps a fill's own alpha
+  (`ColorModifier`); Opacity sets only the fill's.
+- A Spot Map icon is a selector (XML), which no bitmap decode reads: the
+  map draws the engine's dot instead, its row shows no icon, and the
+  image button shows nothing when the editor opens again. The picker
+  shows the selector's default image.
+- `merge` checks the first request's feature set ids twice, never the
+  other's.
+- Edit Features clears Multi-Select before the editor opens.
+
+**How macTAK does it:**
+
+- 5.5's resource URIs carry an R id the Android build generates;
+  macTAK's carry the drawable's name
+  ("android.resource://com.atakmap.app.civ/hostile"), as c1's rows
+  already do, and its own loader reads them.
+- 5.5 offers Edit Features only inside File Overlays (its lists open as
+  pages); the Overlay Manager opens lists in place, so it is always
+  offered, and only the rows 5.5 would accept get a check box (owner,
+  2026-12-02). Export, the menu's third action, comes with G4.8.
+- Unchecking a row under a checked list unchecks the list, leaving its
+  other rows checked, as 5.5's selected paths do; before, the list stayed
+  checked whole (Delete too).
+- 5.5 never stops an editor's update pool; macTAK's threads end once the
+  editor is closed and its changes are written.
+- The icon dialog has no user icon set pages: macTAK has none until G4.6.
+
+**Gate:**
+
+- `dev/g4/test/feature-edit.sh` (CI, `feature-edit.kml`): each editor's
+  opening state; a feature's colour, kept across a relaunch; a row's
+  thickness; a row's colour on its own set only; a fill's colour keeping
+  its opacity, then Opacity full; an icon to hostile, then to a Spot Map
+  selector (the dot); the KML list's colour on every feature; all kept
+  relaunched; a gone row doesn't open. The wrong feature, Thin and an
+  unchanged Opacity each fail their check. A/B: without `DrawableIcons`
+  the engine can't handle the hostile icon and its check fails.
+- `FeatureEditorTests` (16): what each way in asks for, the toasts and the
+  500 limit, the changes, one editor at a time, Edit Features over the
+  rows, the edit buttons, the palette and the icon pages.
+- Owner hand check: PASSED (2026-12-02), on `feature-edit.kml`: the
+  details', a folder's and a feature's edit buttons, colour, thickness,
+  opacity, the palette's preview and Custom, Markers and Spot Map icons,
+  Multi-Select's Edit Features and unchecking under a checked list, and
+  the edits kept across a relaunch.
 
 ## Traps
 

@@ -130,6 +130,9 @@ public enum OverlayTree {
         public var feature: FeatureRow?
         /// A File Overlays source list's type; nil for anything else.
         public var fileSource: String?
+        /// A File Overlays folder row's list type (FeatureSetHierarchyListItem's
+        /// contentType, G4.2c3); nil for anything else, a GeoPackage's rows too.
+        public var contentType: String?
         /// A GeoPackage's list: the file; nil for anything else.
         public var geoPackage: String?
         /// The counts 5.5 gives a list it doesn't build rows for (a file
@@ -158,6 +161,7 @@ public enum OverlayTree {
             a.id == b.id && a.uid == b.uid && a.title == b.title && a.icon == b.icon && a.iconColor == b.iconColor
                 && a.item == b.item && a.children == b.children && a.order == b.order && a.kind == b.kind
                 && a.file == b.file && a.feature == b.feature && a.fileSource == b.fileSource
+                && a.contentType == b.contentType
                 && a.geoPackage == b.geoPackage
                 && a.counts?.child == b.counts?.child && a.counts?.descendant == b.counts?.descendant
                 && a.remote == b.remote && a.remoteTrail == b.remoteTrail
@@ -271,7 +275,8 @@ public enum OverlayTree {
         func files(_ list: FileOverlayList, rows: [FileOverlayRow]) -> Node {
             let here = list.geoPackage.map { "/" + fileOverlaysID + "/" + geoPackagesID + "/" + $0 }
                 ?? "/" + fileOverlaysID + "/" + list.type
-            let children = rows.map { fileRow($0, icon: list.icon, path: here) }.sorted(by: alphabetical)
+            let children = rows.map { fileRow($0, icon: list.icon, path: here, contentType: list.geoPackage == nil ? list.type : nil) }
+                .sorted(by: alphabetical)
             // getUID: the store's URI and its type filter (a GeoPackage's has none)
             let uid = list.geoPackage.map { URL(fileURLWithPath: $0).absoluteString + "::null" }
                 ?? "spatial2::" + list.type
@@ -284,16 +289,18 @@ public enum OverlayTree {
 
         /// A FeatureSetHierarchyListItem: its counts, and its children in the
         /// store's order once it is open.
-        func fileRow(_ row: FileOverlayRow, icon: String?, path: String) -> Node {
+        func fileRow(_ row: FileOverlayRow, icon: String?, path: String, contentType: String?) -> Node {
             let here = path + "/" + row.uid
             var n = Node(id: here, uid: row.uid, title: row.title, icon: icon, order: -1, kind: .features)
             n.file = row
+            n.contentType = contentType
             n.counts = (row.childCount, row.descendantCount)
             n.children = row.children.map { children in
                 children.map { child in
                     switch child {
                     case .folder(let folder):
-                        return fileRow(folder, icon: OverlayTree.drawable("import_folder_icon"), path: here)
+                        return fileRow(folder, icon: OverlayTree.drawable("import_folder_icon"), path: here,
+                                       contentType: contentType)
                     case .feature(let feature):
                         return OverlayTree.featureNode(feature, path: here)
                     }

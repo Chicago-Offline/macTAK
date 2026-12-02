@@ -256,6 +256,24 @@ public final class EngineBridge {
     /** A feature row's delete in the file overlays' store (G4.2c). */
     public static void deleteOverlayFeature(long fid) { WindowApp.deleteOverlayFeature(fid); }
 
+    /**
+     * Opens a style editor on the file overlays' store (G4.2c3): the
+     * {@code spec} items as {@code OverlayStore.editRequests} reads them;
+     * its id and state, or empty when it can't open. Main thread.
+     */
+    public static String[] featureEditOpen(String[] spec) { return WindowApp.featureEditOpen(spec); }
+
+    /** A change in style editor {@code id} (G4.2c3); its state after, empty once closed. */
+    public static String[] featureEditChange(int id, String what, String value) {
+        return WindowApp.featureEditChange(id, what, value);
+    }
+
+    /** Style editor {@code id} closed (G4.2c3). */
+    public static void featureEditClose(int id) { WindowApp.featureEditClose(id); }
+
+    /** One of 5.5's drawables by name as PNG bytes (G4.2c3), or null. */
+    public static byte[] drawable(String name) { return WindowApp.drawable(name); }
+
     /** What the overlay worker has done since the last call: kind, path, "1" or "0", ... (G4.1c). */
     public static String[] overlayResults() { return WindowApp.overlayResults(); }
 

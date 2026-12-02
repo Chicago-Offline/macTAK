@@ -202,6 +202,53 @@ public final class OverlayStore {
     public void deleteFeature(long fid) { rows.deleteFeature(fid); }
 
     /**
+     * The style editor's requests (G4.2c3) from the app's description of
+     * what it edits, merged as Multi-Select's are; null when a row is gone.
+     * Each item is a kind and its fields:
+     * <ul>
+     * <li>"feature", fid: a feature ({@code setItem});</li>
+     * <li>"row", file, n, n folders: a row's edit button ({@code setItems}
+     * with the folder's feature set ids); null when the folder is gone;</li>
+     * <li>"folder", file, n, n folders: a row checked in Multi-Select
+     * ({@code getFeatureQueryParams}); skipped when the folder is gone;</li>
+     * <li>"type", type: a content source's list checked in Multi-Select.</li>
+     * </ul>
+     */
+    public List<FeatureEdits.Request> editRequests(String[] spec) {
+        final List<FeatureEdits.Request> out = new ArrayList<>();
+        int i = 0;
+        while (i < spec.length) {
+            final String kind = spec[i++];
+            switch (kind) {
+                case "feature":
+                    out.add(FeatureEdits.feature(store, Long.parseLong(spec[i++])));
+                    break;
+                case "type":
+                    out.add(FeatureEdits.selectedType(store, spec[i++]));
+                    break;
+                case "row":
+                case "folder": {
+                    final File file = new File(spec[i++]);
+                    final int n = Integer.parseInt(spec[i++]);
+                    final String[] trail = java.util.Arrays.copyOfRange(spec, i, i + n);
+                    i += n;
+                    final FeatureSetRoots.Root entry = FeatureSetRoots.find(roots(file), trail);
+                    if (entry == null) {
+                        if (kind.equals("row")) return null;
+                        break;
+                    }
+                    out.add(kind.equals("row") ? FeatureEdits.rowEdit(store, entry)
+                            : FeatureEdits.selectedFolder(store, entry, String.join("/", trail)));
+                    break;
+                }
+                default:
+                    throw new IllegalArgumentException("unknown edit request: " + kind);
+            }
+        }
+        return FeatureEdits.merged(out);
+    }
+
+    /**
      * Every file in the store and its first feature set's type ("kml",
      * "shp", "GPX" ... as the provider names it): path, type, path, type.
      */

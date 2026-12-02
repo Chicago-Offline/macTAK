@@ -10,7 +10,12 @@
 // - a click on one, or on its row in the Overlay Manager, opens its details
 //   beside the map: a Metadata tab (the feature's HTML in a web view with
 //   JavaScript off, a KMZ's own files under it) and a Details tab
-//   (MapItemDetailsView: name, location, remarks with Raw).
+//   (MapItemDetailsView: name, location, remarks with Raw);
+// - the Metadata tab's edit button opens the feature's style editor
+//   (G4.2c3, editStyle): by its id in the file overlays' store, whatever
+//   store it is in, as 5.5's XXX says. A GeoPackage feature's id isn't
+//   there, so the editor opens with nothing to show, or on the file
+//   overlay's feature with the same id.
 //
 // What the actions change is FeatureInspector's (MacTAKComms), which the
 // tests drive.
@@ -72,6 +77,7 @@ struct FeatureInspectorView: View {
     @ObservedObject var inspector: FeatureInspector
     @ObservedObject var host: EngineHost
     @EnvironmentObject private var units: UnitPreferences
+    @EnvironmentObject private var featureEditor: FeatureEditor
     @State private var tab = Tab.metadata
 
     enum Tab: Hashable { case metadata, details }
@@ -89,6 +95,14 @@ struct FeatureInspectorView: View {
                 switch tab {
                 case .metadata:
                     FeatureMetadataView(html: d.html.isEmpty ? "No Metadata" : d.html, file: d.file, host: host)
+                    HStack {
+                        Spacer()
+                        Button { featureEditor.edit(feature: d.feature.fid, title: d.title) } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .help("Edit")
+                    }
+                    .padding(8)
                 case .details:
                     details(d)
                 }

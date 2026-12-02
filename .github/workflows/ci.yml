@@ -549,6 +549,13 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/feature-details.sh dev/g2/build/feature-details
 
+      - name: Edit features' styles and keep them (dev/g4/test/feature-edit.sh)
+        # G4.2c3's gate: 5.5's style editor on a feature, a row and a list
+        # writes colour, thickness, opacity and icon to the file overlays'
+        # store, the map draws them, and a relaunch keeps them
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/feature-edit.sh dev/g2/build/feature-edit
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →

@@ -126,6 +126,13 @@ public final class RenderSmoke {
       + "                details (G4.2c2: \"render-smoke: hit\" and \"render-smoke: html\"; repeatable)\n"
       + "  --metadata-entry FILE URL  print what a feature of FILE's Metadata tab gets for URL\n"
       + "                (G4.2c2, 5.5's shouldInterceptRequest; repeatable)\n"
+      + "  --edit KIND TARGET WHAT VALUE  open the style editor (G4.2c3) on a feature (KIND\n"
+      + "                feature, TARGET its name), a row's edit button (row, FILE:FOLDER/FOLDER)\n"
+      + "                or a content source's list (type, its type), print its state, make\n"
+      + "                the change (WHAT thickness 0-100, opacity 0-255, color AARRGGBB, icon\n"
+      + "                URI), wait for the store, render, print the state and check\n"
+      + "                --expect-edited-run (repeatable; \"render-smoke: edit\")\n"
+      + "  --expect-edited-run SPEC  as --expect-run, checked after the --edit changes\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -212,6 +219,8 @@ public final class RenderSmoke {
         final java.util.List<String> featureDeletes = new java.util.ArrayList<>();
         final java.util.List<double[]> featureHits = new java.util.ArrayList<>();
         final java.util.List<String[]> metadataEntries = new java.util.ArrayList<>();
+        final java.util.List<String[]> featureEdits = new java.util.ArrayList<>();
+        final java.util.List<RunExpectation> editedRuns = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -263,6 +272,8 @@ public final class RenderSmoke {
                     case "--delete-feature": featureDeletes.add(args[++i]); break;
                     case "--hit-feature": featureHits.add(parseLatLon(args[++i])); break;
                     case "--metadata-entry": metadataEntries.add(new String[] {args[++i], args[++i]}); break;
+                    case "--edit": featureEdits.add(new String[] {args[++i], args[++i], args[++i], args[++i]}); break;
+                    case "--expect-edited-run": editedRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -448,6 +459,7 @@ public final class RenderSmoke {
         boolean overlaysHeld = false;
         if (atakDir != null) {
             RemoteIcons.useCache(new File(atakDir));
+            DrawableIcons.register(ctx);
             overlays = new OverlayStore(new File(atakDir));
             globe.addLayer(overlays.layer());
             // the content gate wants pixels only from a file that is shown (G4.1c)
@@ -725,6 +737,16 @@ public final class RenderSmoke {
                 overlayHideHolds &= r.check(view, px, w, h);
         }
 
+        // --edit: the style editor's changes, written to the store
+        boolean editHolds = true;
+        if (!featureEdits.isEmpty() && overlays != null) {
+            for (String[] e : featureEdits) editHolds &= edit(overlays, e);
+            glErrors += renderFor(ctx, view, frames, settleMs);
+            readOk &= NativeEgl.readPixels(px);
+            for (RunExpectation r : editedRuns)
+                editHolds &= r.check(view, px, w, h);
+        }
+
         if (out != null) {
             try {
                 if (out.toLowerCase().endsWith(".png")) writePng(out, px, w, h); else writePpm(out, px, w, h);
@@ -757,7 +779,7 @@ public final class RenderSmoke {
         final long required = ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty());
         boolean pass = readOk && glErrors == 0 && sentinel == 0 && resizeSeen
                 && content >= required && windowOk && expectationsHold && picksHold && heightsHold && terrainHolds
-                && hideHolds && overlaysAdded && removeHolds && overlayHideHolds;
+                && hideHolds && overlaysAdded && removeHolds && overlayHideHolds && editHolds;
         if (content < required)
             System.err.println("render-smoke: FAIL: " + ContentGate.failure(content, required, w, h, !basemaps.isEmpty()));
         if (!expectationsHold)
@@ -770,6 +792,8 @@ public final class RenderSmoke {
             System.err.println("render-smoke: FAIL: a removed overlay's pixels are still there (--remove-overlay)");
         if (!overlayHideHolds)
             System.err.println("render-smoke: FAIL: an overlay's pixels don't match its visibility (--hide-overlay)");
+        if (!editHolds)
+            System.err.println("render-smoke: FAIL: an edit didn't open, or its pixels are wrong (--edit)");
         if (!picksHold)
             System.err.println("render-smoke: FAIL: a click came back as the wrong place or marker (--expect-ground, --expect-marker)");
         if (!heightsHold)
@@ -895,6 +919,67 @@ public final class RenderSmoke {
     }
 
     /** The ids of the store's features named exactly {@code name}. */
+    /**
+     * {@code --edit KIND TARGET WHAT VALUE}: opens the editor as the app
+     * does ({@link OverlayStore#editRequests}), prints its state, makes the
+     * change and waits for it to reach the store, then prints the state
+     * again: "render-smoke: edit TARGET: flags F button B icon U thickness T
+     * opacity O palette P", or "... can't open". False when it can't.
+     */
+    private static boolean edit(OverlayStore o, String[] e) {
+        final String kind = e[0], target = e[1], what = e[2], value = e[3];
+        final java.util.List<String> spec = new java.util.ArrayList<>();
+        switch (kind) {
+            case "feature":
+                for (long fid : featureIds(o, target)) { spec.add("feature"); spec.add(Long.toString(fid)); }
+                break;
+            case "row": {
+                final int colon = target.lastIndexOf(':');
+                final String[] trail = target.substring(colon + 1).split("/");
+                spec.add("row");
+                spec.add(target.substring(0, colon));
+                spec.add(Integer.toString(trail.length));
+                java.util.Collections.addAll(spec, trail);
+                break;
+            }
+            case "type": spec.add("type"); spec.add(target); break;
+            default: throw new IllegalArgumentException("--edit: unknown kind " + kind);
+        }
+        final String name = new File(target).getName();
+        final java.util.List<FeatureEdits.Request> requests = o.editRequests(spec.toArray(new String[0]));
+        final java.util.concurrent.Semaphore written = new java.util.concurrent.Semaphore(0);
+        final FeatureEdits.Session s = requests == null ? null : FeatureEdits.Session.open(requests, written::release);
+        if (s == null) {
+            System.out.println("render-smoke: edit " + name + ": can't open");
+            return false;
+        }
+        System.out.println("render-smoke: edit " + name + ": " + describeEdit(s.state()));
+        switch (what) {
+            case "thickness": s.thickness(Integer.parseInt(value)); break;
+            case "opacity": s.opacity(Integer.parseInt(value)); break;
+            case "color": s.color(Integer.parseUnsignedInt(value, 16)); break;
+            case "icon": s.icon(value); break;
+            default: throw new IllegalArgumentException("--edit: unknown change " + what);
+        }
+        boolean done;
+        try {
+            done = written.tryAcquire(30, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            done = false;
+        }
+        s.close();
+        System.out.println("render-smoke: edit " + name + " " + what + " " + value + (done ? "" : " (not written)")
+                + ": " + describeEdit(s.state()));
+        return done;
+    }
+
+    private static String describeEdit(String[] st) {
+        return "flags " + st[0] + " button " + Integer.toHexString(Integer.parseUnsignedInt(st[1]))
+                + " icon " + (st[2].isEmpty() ? "-" : st[2]) + " thickness " + st[3] + " opacity " + st[4]
+                + " palette " + Integer.toHexString(Integer.parseUnsignedInt(st[5]));
+    }
+
     private static java.util.List<Long> featureIds(OverlayStore o, String name) {
         final String[] r = o.find(null, name, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
         final java.util.List<Long> ids = new java.util.ArrayList<>();

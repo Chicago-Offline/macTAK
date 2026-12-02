@@ -54,6 +54,7 @@ struct MacTAKApp: App {
                 .environmentObject(delegate.routeActions)
                 .environmentObject(delegate.overlayManager)
                 .environmentObject(delegate.featureInspector)
+                .environmentObject(delegate.featureEditor)
                 .modifier(ImportCancelledAlert(manager: delegate.importManager))
                 .modifier(NetworkResourcesUIModifier(presenter: delegate.networkUI))
                 .frame(minWidth: 720, minHeight: 480)
@@ -122,6 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A feature's details and menu (G4.2c2).
     let featureInspector: FeatureInspector
     let featureActions: FeatureActions
+    /// A feature's style editor (G4.2c3).
+    let featureEditor: FeatureEditor
     /// The map tools, one running at a time; a click goes to the running one.
     private let tools: MapTools
     private var mapChanges: [AnyCancellable] = []
@@ -257,11 +260,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         routeActions = RouteActions(editor: connections.routeEditor, routes: connections.routes)
         featureInspector = FeatureInspector(overlays: host.fileOverlays, settings: settings)
         featureActions = FeatureActions(inspector: featureInspector, rangeBearing: connections.rangeBearing)
+        featureEditor = FeatureEditor(overlays: host.fileOverlays, settings: settings)
         tools = MapTools(routeEditor: connections.routeEditor, pointDropper: connections.pointDropper,
                          rangeBearing: connections.rangeBearing, pointEditor: connections.pointEditor)
         overlayManager = OverlayManagerModel(connections: connections, host: host, units: units, settings: settings,
                                              pointActions: pointActions, routeActions: routeActions,
-                                             featureInspector: featureInspector, icon: { [markers] uid in markers.icons[uid] })
+                                             featureInspector: featureInspector, featureEditor: featureEditor,
+                                             icon: { [markers] uid in markers.icons[uid] })
         super.init()
         let overlayManager = overlayManager, importManager = importManager, networkUI = networkUI
         overlayManager.showImportManager = { importManager.showDialog() }
@@ -419,6 +424,7 @@ struct ContentView: View {
     @EnvironmentObject private var connections: ServerConnections
     @EnvironmentObject private var overlayManager: OverlayManagerModel
     @EnvironmentObject private var featureInspector: FeatureInspector
+    @EnvironmentObject private var featureEditor: FeatureEditor
 
     var body: some View {
         NavigationSplitView {
@@ -441,19 +447,24 @@ struct ContentView: View {
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
                 status
+                FeatureEditToast(editor: featureEditor)
                 if host.state == .running && units.selfCoordDisplay != .none {
                     SelfReadoutView(me: me, details: me.details, units: units, host: host)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             .inspector(isPresented: Binding(get: { pointEditor.inspected != nil || routeEditor.inspected != nil
-                                                       || featureInspector.inspected != nil },
+                                                       || featureInspector.inspected != nil
+                                                       || featureEditor.editing != nil },
                                             set: { if !$0 {
                                                 pointEditor.inspect(nil); routeEditor.inspect(nil)
-                                                featureInspector.inspect(nil)
+                                                featureInspector.inspect(nil); featureEditor.close()
                                             } })) {
                 Group {
-                    if featureInspector.inspected != nil {
+                    // the style editor's drop-down over the details it may come from (G4.2c3)
+                    if featureEditor.editing != nil {
+                        FeatureEditorView(editor: featureEditor, host: host)
+                    } else if featureInspector.inspected != nil {
                         FeatureInspectorView(inspector: featureInspector, host: host)
                     } else if routeEditor.inspected != nil {
                         RouteInspector(editor: routeEditor, routes: connections.routes, actions: routeActions)

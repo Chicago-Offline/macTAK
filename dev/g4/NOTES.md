@@ -1307,4 +1307,4 @@ drop-down.
 - `FeatureDetailsTests` (7): the fields, a GeoPackage feature's missing eye
   and file, a short answer, a row's details from its store, the eye, the
   label on and off, the Raw box kept.
-- Owner hand check: not yet run.
+- Owner hand check: PASSED (2026-12-01).

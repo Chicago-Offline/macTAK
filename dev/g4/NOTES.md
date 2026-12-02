@@ -1455,7 +1455,11 @@ selected paths, `gui/ColorPalette` and `ColorPicker`, layout
 - `FeatureEditorTests` (16): what each way in asks for, the toasts and the
   500 limit, the changes, one editor at a time, Edit Features over the
   rows, the edit buttons, the palette and the icon pages.
-- Owner hand check: pending.
+- Owner hand check: PASSED (2026-12-02), on `feature-edit.kml`: the
+  details', a folder's and a feature's edit buttons, colour, thickness,
+  opacity, the palette's preview and Custom, Markers and Spot Map icons,
+  Multi-Select's Edit Features and unchecking under a checked list, and
+  the edits kept across a relaunch.
 
 ## Traps
 

@@ -1221,7 +1221,13 @@ file icons show too.
   rows read, the fields, open folders below, the search. `OverlayManagerTests`
   (+2): a feature's eye and delete, a folder's trail; a GeoPackage
   feature's lack of both.
-- Owner hand check: not yet run.
+- Owner hand check: PASSED (2026-12-02), on main 2fd31ad with a KMZ
+  (nested folders, lines, a yard, a KMZ-packed icon, Google Earth paddles,
+  a 120 m point) and a one-line GeoPackage: rows open in place, icons,
+  colours, position, range, bearing and altitude, go-to with select and
+  show, eye kept across a relaunch, folder eye, delete kept across a
+  relaunch, search ("trail", "r", "zzz"), and a GeoPackage feature with no
+  eye or delete.
 
 ## G4.2c2 as built (`g4/feature-details`)
 

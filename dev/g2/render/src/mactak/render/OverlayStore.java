@@ -191,6 +191,13 @@ public final class OverlayStore {
     /** A feature row's eye (G4.2c): {@code FeatureHierarchyListItem.setVisible}. */
     public void setFeatureVisible(long fid, boolean visible) { rows.setFeatureVisible(fid, visible); }
 
+    /** A feature's details (G4.2c2, {@link FeatureSetRoots#addDetails}); empty when it is gone. */
+    public String[] details(long fid) {
+        final List<String> out = new ArrayList<>();
+        rows.addDetails(out, fid);
+        return out.toArray(new String[0]);
+    }
+
     /** A feature row's delete (G4.2c): {@code FeatureHierarchyListItem.delete}. */
     public void deleteFeature(long fid) { rows.deleteFeature(fid); }
 

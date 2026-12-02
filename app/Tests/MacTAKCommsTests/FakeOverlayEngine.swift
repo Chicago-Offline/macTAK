@@ -57,6 +57,25 @@ final class FakeOverlayEngine: OverlayEngine {
 
     func setOverlayFeatureVisible(fid: Int64, visible: Bool) { featureVisibility.append((fid, visible)) }
     func deleteOverlayFeature(fid: Int64) { deletedFeatures.append(fid) }
+    /// A feature's details by "GEOPACKAGE#fid" ("" for the file overlays' store).
+    var details: [String: [String]] = [:]
+    var detailsAsked: [(geoPackage: String?, fid: Int64)] = []
+    var labels: [(geoPackage: String?, fid: Int64, visible: Bool)] = []
+    func featureDetails(geoPackage: String?, fid: Int64) -> [String]? {
+        detailsAsked.append((geoPackage, fid))
+        return details[(geoPackage ?? "") + "#\(fid)"]
+    }
+    func setFeatureLabelVisible(geoPackage: String?, fid: Int64, visible: Bool) {
+        labels.append((geoPackage, fid, visible))
+    }
+
+    /// EngineBridge.featureAt's answer for a feature row, its details after it.
+    static func details(_ row: [String], geoPackage: String? = nil, title: String = "Pier",
+                        html: String = "<b>pier</b>", remarks: String = "pier", set: String = "described",
+                        file: String = "/o/a.kmz", editable: Bool = true) -> [String] {
+        [geoPackage == nil ? "overlays" : "geopackage", geoPackage ?? ""] + row
+            + [title, html, remarks, set, file, editable ? "1" : "0"]
+    }
 
     /// One children row for a folder: "folder", name, uid, shown, counts.
     static func folder(_ name: String, uid: String = "1", shown: Bool = true, child: Int = 1,

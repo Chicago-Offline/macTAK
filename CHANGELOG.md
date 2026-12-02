@@ -96,6 +96,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- A click on a file overlay's or a GeoPackage's feature opens its details
+  (G4.2c2), as ATAK 5.5's feature drop-down does: a Metadata tab with the
+  feature's HTML (or a table of its fields) and a Details tab with its name,
+  location and remarks. A right-click opens 5.5's feature menu: Details,
+  Range & Bearing from Here, Hide, and Labels for a line or a shape. A
+  feature's row in the Overlay Manager opens its details too.
 - File Overlays rows open (G4.2c1), as ATAK 5.5's Overlay Manager opens
   them: a row lists the folders below it, then its features by name (or
   by distance, under 2,000 of them), each with its style's icon in its

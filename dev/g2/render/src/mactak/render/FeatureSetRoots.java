@@ -1,5 +1,6 @@
 package mactak.render;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashSet;
@@ -310,6 +311,59 @@ final class FeatureSetRoots {
         out.add(Double.toString(mbb.maxY));
         out.add(Double.toString(geom instanceof Point ? altitude((Point) geom, f.getAltitudeMode()) : Double.NaN));
         out.add((store.getModificationFlags() & FeatureDataStore2.MODIFY_FEATURESET_FEATURE_DELETE) != 0 ? "1" : "0");
+    }
+
+    /** The fields of a row {@link #addDetails} appends. */
+    static final int DETAIL_FIELDS = CHILD_FIELDS + FeatureMetadata.FIELDS;
+
+    /**
+     * A feature's details (G4.2c2), as 5.5's
+     * {@code FeatureDataStoreDeepMapItemQuery.featureToMapItem} makes its map
+     * item: {@link #addFeature}'s row, then {@link FeatureMetadata#add}'s
+     * fields. Nothing when the store has no such feature, or it has no
+     * geometry.
+     */
+    void addDetails(List<String> out, long fid) {
+        final FeatureDataStore2.FeatureQueryParameters params = new FeatureDataStore2.FeatureQueryParameters();
+        params.ids = Collections.singleton(fid);
+        params.limit = 1;
+        FeatureCursor c = null;
+        try {
+            c = store.queryFeatures(params);
+            if (!c.moveToNext()) return;
+            final Feature f = c.get();
+            if (f == null || f.getGeometry() == null) return;
+            final FeatureSet set = featureSet(f.getFeatureSetId());
+            addFeature(out, f);
+            FeatureMetadata.add(out, f, set, set == null ? null : sourceFile(set));
+        } catch (DataStoreException e) {
+            System.err.println("FeatureSetRoots: bad database access: " + e);
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    /** {@code FeatureDataStoreDeepMapItemQuery.getFeatureSet}: null when it can't be read. */
+    private FeatureSet featureSet(long fsid) {
+        final FeatureDataStore2.FeatureSetQueryParameters params = new FeatureDataStore2.FeatureSetQueryParameters();
+        params.ids = Collections.singleton(fsid);
+        params.limit = 1;
+        FeatureSetCursor c = null;
+        try {
+            c = store.queryFeatureSets(params);
+            return c.moveToNext() ? c.get() : null;
+        } catch (DataStoreException e) {
+            System.err.println("FeatureSetRoots: unexpected error querying for FeatureSet fsid=" + fsid + ": " + e);
+            return null;
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    /** {@code Utils.getSourceFile}: the file a feature set came from, null when the store doesn't say. */
+    @SuppressWarnings("deprecation")   // 5.5 calls it
+    private File sourceFile(FeatureSet set) {
+        return com.atakmap.map.layer.feature.Utils.getSourceFile(store, set);
     }
 
     /** {@code FeatureHierarchyUtils.getAltitude(p, mode, true)}: HAE, a relative one over the terrain. */

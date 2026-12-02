@@ -53,6 +53,7 @@ struct MacTAKApp: App {
                 .environmentObject(delegate.routeEditor)
                 .environmentObject(delegate.routeActions)
                 .environmentObject(delegate.overlayManager)
+                .environmentObject(delegate.featureInspector)
                 .modifier(ImportCancelledAlert(manager: delegate.importManager))
                 .modifier(NetworkResourcesUIModifier(presenter: delegate.networkUI))
                 .frame(minWidth: 720, minHeight: 480)
@@ -118,6 +119,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The route tool and route details (G3.10c).
     var routeEditor: RouteEditor { connections.routeEditor }
     let routeActions: RouteActions
+    /// A feature's details and menu (G4.2c2).
+    let featureInspector: FeatureInspector
+    let featureActions: FeatureActions
     /// The map tools, one running at a time; a click goes to the running one.
     private let tools: MapTools
     private var mapChanges: [AnyCancellable] = []
@@ -251,11 +255,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 routeEditor: connections.routeEditor, units: units)
         pointActions = PointActions(editor: connections.pointEditor, rangeBearing: connections.rangeBearing)
         routeActions = RouteActions(editor: connections.routeEditor, routes: connections.routes)
+        featureInspector = FeatureInspector(overlays: host.fileOverlays, settings: settings)
+        featureActions = FeatureActions(inspector: featureInspector, rangeBearing: connections.rangeBearing)
         tools = MapTools(routeEditor: connections.routeEditor, pointDropper: connections.pointDropper,
                          rangeBearing: connections.rangeBearing, pointEditor: connections.pointEditor)
         overlayManager = OverlayManagerModel(connections: connections, host: host, units: units, settings: settings,
                                              pointActions: pointActions, routeActions: routeActions,
-                                             icon: { [markers] uid in markers.icons[uid] })
+                                             featureInspector: featureInspector, icon: { [markers] uid in markers.icons[uid] })
         super.init()
         let overlayManager = overlayManager, importManager = importManager, networkUI = networkUI
         overlayManager.showImportManager = { importManager.showDialog() }
@@ -264,6 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notices.openNetworkResources = { overlayManager.openNetworkResources() }
         let editor = pointEditor, markers = markers, tools = tools
         let pointActions = pointActions, routeEditor = routeEditor, routeActions = routeActions
+        let featureInspector = featureInspector, featureActions = featureActions
         // a running tool takes the click; else a click on a marker or a route shows it, on the map closes it
         host.onMapClick = { pick in
             if tools.click(pick, checkpoint: NSEvent.modifierFlags.contains(.option)) { return }
@@ -276,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 editor.inspect(nil)
                 routeEditor.inspect(nil)
+                featureInspector.inspect(nil)
             }
         }
         // a click on a route's line shows the route while no tool runs; the
@@ -288,6 +296,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
         host.lineMenu = { hit in routeActions.lineMenu(for: hit) }
+        // a click on a feature shows its details while no tool runs; a tool takes it as the ground (G4.2c2)
+        host.onFeatureClick = { details in
+            guard tools.isIdle else { return false }
+            featureInspector.inspect(details)
+            return true
+        }
+        host.featureMenu = { details in featureActions.menu(for: details) }
         // a marker drags to move while no tool runs; the edited route's points while the route tool does
         host.canDrag = { uid in
             tools.active == .route ? routeEditor.canDrag(uid) : tools.isIdle && editor.canMove(uid)
@@ -306,8 +321,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async { MainActor.assumeIsolated { markers.refresh() } }
             },
             // the inspector shows a point or a route
-            editor.$inspected.sink { if $0 != nil { routeEditor.inspect(nil) } },
-            routeEditor.$inspected.sink { if $0 != nil { editor.inspect(nil) } },
+            editor.$inspected.sink { if $0 != nil { routeEditor.inspect(nil); featureInspector.inspect(nil) } },
+            routeEditor.$inspected.sink { if $0 != nil { editor.inspect(nil); featureInspector.inspect(nil) } },
+            featureInspector.$inspected.sink { if $0 != nil { editor.inspect(nil); routeEditor.inspect(nil) } },
         ]
     }
 
@@ -402,6 +418,7 @@ struct ContentView: View {
     @EnvironmentObject private var routeActions: RouteActions
     @EnvironmentObject private var connections: ServerConnections
     @EnvironmentObject private var overlayManager: OverlayManagerModel
+    @EnvironmentObject private var featureInspector: FeatureInspector
 
     var body: some View {
         NavigationSplitView {
@@ -429,10 +446,16 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .inspector(isPresented: Binding(get: { pointEditor.inspected != nil || routeEditor.inspected != nil },
-                                            set: { if !$0 { pointEditor.inspect(nil); routeEditor.inspect(nil) } })) {
+            .inspector(isPresented: Binding(get: { pointEditor.inspected != nil || routeEditor.inspected != nil
+                                                       || featureInspector.inspected != nil },
+                                            set: { if !$0 {
+                                                pointEditor.inspect(nil); routeEditor.inspect(nil)
+                                                featureInspector.inspect(nil)
+                                            } })) {
                 Group {
-                    if routeEditor.inspected != nil {
+                    if featureInspector.inspected != nil {
+                        FeatureInspectorView(inspector: featureInspector, host: host)
+                    } else if routeEditor.inspected != nil {
                         RouteInspector(editor: routeEditor, routes: connections.routes, actions: routeActions)
                     } else {
                         PointInspector(editor: pointEditor, markers: connections.markers, actions: pointActions)

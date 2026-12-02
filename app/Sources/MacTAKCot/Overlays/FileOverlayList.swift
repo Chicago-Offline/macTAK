@@ -142,6 +142,45 @@ public struct FeatureRow: Sendable, Equatable {
     }
 }
 
+/// A feature as its details show it (G4.2c2): the map item 5.5's
+/// `FeatureDataStoreDeepMapItemQuery.featureToMapItem` makes for a click
+/// on it, which `FeaturesDetailsDropdownReceiver` shows.
+public struct FeatureDetails: Sendable, Equatable {
+    /// Its row: id, name, icon, geometry, eye, store.
+    public var feature: FeatureRow
+    /// The title: its name, else its name attribute, else "[Unnamed]".
+    public var title: String
+    /// The Metadata tab's HTML (`attributesToMetadata`: the "html"
+    /// attribute, or a table of every attribute); empty with no attributes,
+    /// which the tab shows as "No Metadata".
+    public var html: String
+    /// The Details tab's remarks.
+    public var remarks: String
+    /// Its feature set's name.
+    public var featureSet: String
+    /// The file it came from (`Utils.getSourceFile`); nil when its store
+    /// doesn't say (a GeoPackage's).
+    public var file: String?
+    /// Whether it can be edited (its feature set isn't MVT's).
+    public var editable: Bool
+    /// Where the click that found it landed (`setClickPoint`); nil when it
+    /// was opened from its row.
+    public var clickPoint: CotPoint?
+
+    public init(feature: FeatureRow, title: String, html: String, remarks: String, featureSet: String,
+                file: String?, editable: Bool, clickPoint: CotPoint? = nil) {
+        self.feature = feature; self.title = title; self.html = html; self.remarks = remarks
+        self.featureSet = featureSet; self.file = file; self.editable = editable; self.clickPoint = clickPoint
+    }
+
+    /// `visibilityNotSupported`: its store keeps no visibility per feature,
+    /// so the menu's eye is off.
+    public var visibilityNotSupported: Bool { feature.visible == nil }
+
+    /// One per feature across the stores.
+    public var key: String { (feature.geoPackage ?? "") + "#" + feature.uid }
+}
+
 /// One content source's list (FeatureDataStoreMapOverlay.ListItem), or one
 /// GeoPackage's (GeoPackageMapOverlay's, the same class).
 public struct FileOverlayList: Sendable, Equatable {

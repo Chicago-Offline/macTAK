@@ -111,6 +111,48 @@ public final class EngineBridge {
     /** An asset's bytes ("icons/x.png" for asset://icons/x.png), or null (G3.11b: the Overlay Manager's icons). */
     public static byte[] asset(String path) { return WindowApp.asset(path); }
 
+    /**
+     * An http(s) icon's PNG bytes, as 5.5's {@code ATAKUtilities.setIcon}
+     * loads one for a list row (G4.2c1), without waiting: the bytes once
+     * loaded, an empty array while it loads (the first ask starts it), null
+     * when it can't be loaded (tried once a session).
+     */
+    public static byte[] remoteIcon(String uri) { return WindowApp.remoteIcon(uri); }
+
+    /** The most of a zip entry {@link #zipEntry} reads. */
+    static final int ZIP_ENTRY_LIMIT = 4 << 20;
+
+    /**
+     * A zip entry's bytes, for a {@code zip://ARCHIVE!/ENTRY} icon URI (G4.2c1:
+     * a KMZ's own icons in the Overlay Manager's feature rows), as 5.5's
+     * {@code GLBitmapLoader.ZipBitmapLoaderSpi.openStream} reads one: the
+     * URI's path split at its '!', the entry after "!/". Null when it isn't
+     * such a URI, the archive or entry isn't there, or it is over
+     * {@link #ZIP_ENTRY_LIMIT}. Local files only: nothing is fetched.
+     */
+    public static byte[] zipEntry(String uri) {
+        if (uri == null || !uri.startsWith("zip:")) return null;
+        String path;
+        try {
+            path = new java.net.URI(uri).getPath();
+        } catch (java.net.URISyntaxException e) {
+            path = uri.substring(uri.startsWith("zip://") ? "zip://".length() : "zip:".length());
+        }
+        if (path == null) return null;
+        final int bang = path.indexOf('!');
+        if (bang < 0 || path.length() < bang + 2) return null;
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(path.substring(0, bang))) {
+            final java.util.zip.ZipEntry entry = zip.getEntry(path.substring(bang + 2));
+            if (entry == null || entry.getSize() > ZIP_ENTRY_LIMIT) return null;
+            try (java.io.InputStream in = zip.getInputStream(entry)) {
+                final byte[] bytes = in.readNBytes(ZIP_ENTRY_LIMIT + 1);
+                return bytes.length > ZIP_ENTRY_LIMIT ? null : bytes;
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** The marker within {@code radius} pixels of a pixel (upper-left origin), or null. */
     public static String markerAt(float x, float y, float radius) { return WindowApp.markerAt(x, y, radius); }
 
@@ -135,10 +177,45 @@ public final class EngineBridge {
     /** Drop a file from the file overlays' store (G4.1a). */
     public static void removeOverlay(String path) { WindowApp.removeOverlay(path); }
 
-    /** Show or hide a file's root folder, or the whole file when {@code root} is null (G4.1c). */
-    public static void setOverlayVisible(String path, String root, boolean visible) {
-        WindowApp.setOverlayVisible(path, root, visible);
+    /**
+     * Show or hide a file's folder, {@code trail} its folders from the root
+     * down, or the whole file when {@code trail} is null (G4.1c, G4.2c).
+     */
+    public static void setOverlayVisible(String path, String[] trail, boolean visible) {
+        WindowApp.setOverlayVisible(path, trail, visible);
     }
+
+    /**
+     * A folder's rows (G4.2c), 13 fields each: its folders, then its own
+     * features, by distance from (lat, lon) or by name when lat is NaN
+     * ({@code FeatureSetHierarchyListItem.getChildAt}); null until the store
+     * opens. A folder: "folder", name, uid, shown "1"/"0", child count,
+     * descendant count, then empty fields. A feature: "feature", name, id,
+     * shown "1"/"0" (or "" with no eye), icon URI, ARGB colour, "1" for a
+     * point, minX, minY, maxX, maxY, a point's altitude HAE ("NaN"), "1"
+     * when it can be deleted.
+     */
+    public static String[] overlayChildren(String path, String[] trail, double lat, double lon) {
+        return WindowApp.overlayChildren(path, trail, lat, lon);
+    }
+
+    /**
+     * A content source's search (G4.2c, {@code FeatureDataStoreHierarchyListItem.find}):
+     * the features of {@code type} named like {@code terms}, in the box (NaN:
+     * none), as {@link #overlayChildren}'s feature rows; null until the store opens.
+     */
+    public static String[] findOverlayFeatures(String type, String terms, double west, double south, double east,
+                                               double north) {
+        return WindowApp.findOverlayFeatures(type, terms, west, south, east, north);
+    }
+
+    /** A feature row's eye in the file overlays' store (G4.2c). */
+    public static void setOverlayFeatureVisible(long fid, boolean visible) {
+        WindowApp.setOverlayFeatureVisible(fid, visible);
+    }
+
+    /** A feature row's delete in the file overlays' store (G4.2c). */
+    public static void deleteOverlayFeature(long fid) { WindowApp.deleteOverlayFeature(fid); }
 
     /** What the overlay worker has done since the last call: kind, path, "1" or "0", ... (G4.1c). */
     public static String[] overlayResults() { return WindowApp.overlayResults(); }
@@ -157,9 +234,23 @@ public final class EngineBridge {
     /** Drop a GeoPackage's layer and catalog row: {@code GeoPackageImporter.deleteData} (G4.2b). */
     public static void deleteGeoPackage(String path) { WindowApp.deleteGeoPackage(path); }
 
-    /** Show or hide a GeoPackage's root folder, or the whole file when {@code root} is null (G4.2b). */
-    public static void setGeoPackageVisible(String path, String root, boolean visible) {
-        WindowApp.setGeoPackageVisible(path, root, visible);
+    /**
+     * Show or hide a GeoPackage's folder, {@code trail} its folders from the
+     * root down, or the whole file when {@code trail} is null (G4.2b, G4.2c).
+     */
+    public static void setGeoPackageVisible(String path, String[] trail, boolean visible) {
+        WindowApp.setGeoPackageVisible(path, trail, visible);
+    }
+
+    /** A GeoPackage folder's rows, as {@link #overlayChildren}'s (G4.2c). */
+    public static String[] geoPackageChildren(String path, String[] trail, double lat, double lon) {
+        return WindowApp.geoPackageChildren(path, trail, lat, lon);
+    }
+
+    /** A GeoPackage list's search, as {@link #findOverlayFeatures} with no type (G4.2c). */
+    public static String[] findGeoPackageFeatures(String path, String terms, double west, double south, double east,
+                                                  double north) {
+        return WindowApp.findGeoPackageFeatures(path, terms, west, south, east, north);
     }
 
     /** The GeoPackage imports done since the last call: path, "SUCCESS"/"IGNORE"/"FAILURE", ... (G4.2b). */

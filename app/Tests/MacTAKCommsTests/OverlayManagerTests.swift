@@ -224,9 +224,9 @@ final class OverlayManagerTests: XCTestCase {
 
         c.overlays.setVisible(source, false)
         XCTAssertEqual(engine.visibility.map(\.path), [a.path])
-        XCTAssertNil(engine.visibility.first?.root, "the whole file")
+        XCTAssertNil(engine.visibility.first?.trail, "the whole file")
         c.overlays.setVisible(hidden, true)
-        XCTAssertEqual(engine.visibility.last?.root, "a")
+        XCTAssertEqual(engine.visibility.last?.trail, ["a"])
 
         c.overlays.delete([hidden])
         XCTAssertEqual(engine.removed, [a.path])
@@ -258,14 +258,70 @@ final class OverlayManagerTests: XCTestCase {
 
         c.overlays.setVisible(list, false)
         XCTAssertEqual(engine.visibility.map(\.path), [a.path])
-        XCTAssertNil(engine.visibility.first?.root, "the whole file")
+        XCTAssertNil(engine.visibility.first?.trail, "the whole file")
         c.overlays.setVisible(line, true)
-        XCTAssertEqual(engine.visibility.last?.root, "line")
+        XCTAssertEqual(engine.visibility.last?.trail, ["line"])
 
         c.overlays.delete([line])
         XCTAssertEqual(engine.deleted, [], "a row can't find its file")
         c.overlays.delete([list])
         XCTAssertEqual(engine.deleted, [a.path])
         XCTAssertFalse(FileManager.default.fileExists(atPath: a.path), "the file goes from the disk")
+    }
+
+    /// G4.2c: an open row's folder sets its trail; a feature's eye and a
+    /// delete reach the store, the file staying on the disk.
+    func testAFeatureRowsEyeAndDeleteReachTheStore() throws {
+        let c = try launch()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("om-features-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("overlays"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("overlays/a.kml")
+        try Data("<kml/>".utf8).write(to: a)
+        let engine = FakeOverlayEngine()
+        engine.stored = []
+        let files = FileOverlays(atakDir: dir, importers: ImporterManager())
+        files.scanWhenReady(engine)
+        c.overlays.files = files
+        engine.roots = FakeOverlayEngine.row(a.path, "kml", "doc")
+        engine.children[a.path + "#doc"] = FakeOverlayEngine.folder("inner")
+            + FakeOverlayEngine.feature("Red road", fid: 42, shown: "0")
+        let top = OverlayTree.build([], files: files.lists(open: [a.path + "#doc"]))
+        let road = try XCTUnwrap(node("42", in: top))
+        let inner = try XCTUnwrap(node(a.path + "#doc/inner", in: top))
+
+        XCTAssertTrue(c.overlays.hasVisibility(road))
+        XCTAssertEqual(c.overlays.visibility(of: road), .hidden)
+        c.overlays.setVisible(road, true)
+        XCTAssertEqual(engine.featureVisibility.map(\.fid), [42])
+        XCTAssertEqual(engine.featureVisibility.map(\.visible), [true])
+        c.overlays.setVisible(inner, false)
+        XCTAssertEqual(engine.visibility.last?.trail, ["doc", "inner"])
+
+        c.overlays.delete([road])
+        XCTAssertEqual(engine.deletedFeatures, [42])
+        XCTAssertEqual(engine.removed, [], "the feature, not its file")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
+    }
+
+    /// G4.2c: a GeoPackage's features have no eye (the store keeps visibility
+    /// per feature set) and no delete (MODIFY_PROHIBITED).
+    func testAGeoPackageFeatureHasNoEyeAndNoDelete() throws {
+        let c = try launch()
+        let engine = FakeGeoPackageEngine()
+        let geoPackages = GeoPackageImporter(atakDir: FileManager.default.temporaryDirectory)
+        geoPackages.attach(engine)
+        c.overlays.geoPackages = geoPackages
+        engine.roots = FakeOverlayEngine.row("/atak/a.gpkg", "gpkg", "line")
+        engine.children["/atak/a.gpkg#line"] = FakeOverlayEngine.feature("L1", fid: 5, shown: "", deletable: false)
+        let top = OverlayTree.build([], geoPackages: geoPackages.lists(open: ["/atak/a.gpkg#line"]))
+        let feature = try XCTUnwrap(node("5", in: top))
+        XCTAssertEqual(feature.feature?.store, .geoPackage)
+        XCTAssertEqual(feature.feature?.geoPackage, "/atak/a.gpkg")
+        XCTAssertFalse(c.overlays.hasVisibility(feature))
+        c.overlays.setVisible(feature, false)
+        c.overlays.delete([feature])
+        XCTAssertEqual(engine.visibility.count, 0)
+        XCTAssertEqual(engine.deleted, [])
     }
 }

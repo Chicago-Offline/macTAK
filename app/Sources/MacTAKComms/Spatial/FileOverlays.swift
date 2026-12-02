@@ -40,8 +40,9 @@ public protocol OverlayEngine: AnyObject {
     /// SpatialDbContentSource.importData, in the engine (G4.1c).
     func importOverlay(path: String, hint: String, hide: Bool)
     func removeOverlay(path: String)
-    /// Shows or hides a file's root folder, or the file with no folder.
-    func setOverlayVisible(path: String, root: String?, visible: Bool)
+    /// Shows or hides a file's folder, `trail` its folders from the root
+    /// down, or the whole file with no trail.
+    func setOverlayVisible(path: String, trail: [String]?, visible: Bool)
     /// The store's files and types; nil until the store opens.
     func overlays() -> [(path: String, type: String)]?
     /// OverlayStore.roots: eight fields a row; nil until the store opens.
@@ -49,6 +50,16 @@ public protocol OverlayEngine: AnyObject {
     func overlayRoots(box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]?
     /// What the engine's worker has done since the last call.
     func overlayResults() -> [(kind: String, path: String, ok: Bool)]
+    /// OverlayStore.children (G4.2c): a folder's rows, 13 fields each, by
+    /// distance from `from`, or by name with none; nil until the store opens.
+    func overlayChildren(path: String, trail: [String], from: (lat: Double, lon: Double)?) -> [String]?
+    /// OverlayStore.find (G4.2c): a content source's features named like
+    /// `terms`, in the field of view `box` (nil: none).
+    func findOverlayFeatures(type: String, terms: String,
+                             box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]?
+    /// A feature's eye and delete in the store (G4.2c).
+    func setOverlayFeatureVisible(fid: Int64, visible: Bool)
+    func deleteOverlayFeature(fid: Int64)
 }
 
 /// How a notice looks: NotificationUtil's colours.
@@ -204,14 +215,44 @@ public final class FileOverlays: ObservableObject {
     // MARK: - the File Overlays lists
 
     /// The lists under File Overlays, one per content source in 5.5's
-    /// order, their rows in the field of view `box` when one is given.
-    public func lists(in box: (west: Double, south: Double, east: Double, north: Double)? = nil) -> [FileOverlayList] {
+    /// order, their rows in the field of view `box` when one is given. The
+    /// rows `open` names (by uid) hold their children (G4.2c), by distance
+    /// from `from`, or by name with none.
+    public func lists(in box: (west: Double, south: Double, east: Double, north: Double)? = nil,
+                      open: Set<String> = [], from: CotPoint? = nil) -> [FileOverlayList] {
         guard let flat = engine?.overlayRoots(box: box) else { return [] }
         let rows = Self.parseRoots(flat)
         return SpatialDbContentSource.all.map { source in
             FileOverlayList(type: source.type, title: source.groupName, icon: source.iconPath,
-                            rows: rows.filter { $0.type == source.type && $0.inView }.map(\.row))
+                            rows: rows.filter { $0.type == source.type && $0.inView }
+                                .map { FeatureChildren.open($0.row, open: open, from: from, read: children) })
         }
+    }
+
+    /// A folder's rows from the store (OverlayStore.children).
+    private func children(_ row: FileOverlayRow, from: CotPoint?) -> [String] {
+        engine?.overlayChildren(path: row.path, trail: row.trail, from: from.map { ($0.lat, $0.lon) }) ?? []
+    }
+
+    /// FeatureDataStoreHierarchyListItem.find for a content source's list
+    /// (G4.2c): its features whose names hold `terms`, in the field of view
+    /// `box` when one is given.
+    public func find(type: String, terms: String,
+                     box: (west: Double, south: Double, east: Double, north: Double)? = nil) -> [FeatureRow] {
+        FeatureChildren.features(engine?.findOverlayFeatures(type: type, terms: terms, box: box) ?? [],
+                                 store: .overlays, geoPackage: nil)
+    }
+
+    /// FeatureHierarchyListItem.setVisible.
+    public func setVisible(feature: FeatureRow, _ visible: Bool) {
+        guard feature.visible != nil else { return }
+        engine?.setOverlayFeatureVisible(fid: feature.fid, visible: visible)
+    }
+
+    /// FeatureHierarchyListItem.delete: the feature leaves the store.
+    public func delete(feature: FeatureRow) {
+        guard feature.deletable else { return }
+        engine?.deleteOverlayFeature(fid: feature.fid)
     }
 
     /// OverlayStore.roots' rows: path, type, folder, shown, child count,
@@ -235,14 +276,14 @@ public final class FileOverlays: ObservableObject {
 
     /// FeatureSetHierarchyListItem.setVisible.
     public func setVisible(_ row: FileOverlayRow, _ visible: Bool) {
-        engine?.setOverlayVisible(path: row.path, root: row.folder, visible: visible)
+        engine?.setOverlayVisible(path: row.path, trail: row.trail, visible: visible)
     }
 
     /// FeatureDataStoreHierarchyListItem.setVisible: every feature set of
     /// the source's type.
     public func setVisible(type: String, _ visible: Bool) {
         for path in Set(rows(ofType: type).map(\.path)) {
-            engine?.setOverlayVisible(path: path, root: nil, visible: visible)
+            engine?.setOverlayVisible(path: path, trail: nil, visible: visible)
         }
     }
 
@@ -270,7 +311,7 @@ public final class FileOverlays: ObservableObject {
     /// Shows or hides a whole file's overlay.
     public func setVisible(path: String, _ visible: Bool) {
         guard visibilityByPath()[path] != nil else { return }
-        engine?.setOverlayVisible(path: path, root: nil, visible: visible)
+        engine?.setOverlayVisible(path: path, trail: nil, visible: visible)
     }
 
     /// A file's overlay leaves the store (its content handler's

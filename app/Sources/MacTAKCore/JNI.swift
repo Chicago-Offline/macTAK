@@ -129,6 +129,7 @@ public final class JNI {
         guard let arr else { return nil }
         defer { deleteLocalRef(arr) }
         let count = Int(f.GetArrayLength!(env, arr))
+        guard count > 0 else { return [] }   // an empty buffer has no base address
         var bytes = [UInt8](repeating: 0, count: count)
         bytes.withUnsafeMutableBufferPointer { buf in
             buf.baseAddress!.withMemoryRebound(to: jbyte.self, capacity: count) {

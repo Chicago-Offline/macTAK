@@ -259,15 +259,24 @@ Each PR appends its as-built section here, as in G3.
 - **b `g4/geopackage`.** `GeoPackageImportResolver` with
   `GeoPackageImporter`'s own store and import database, shown as 5.5
   shows them. Gate: a pixel gate.
-- **c `g4/feature-details`.** 5.5's feature details and editing for
-  imported overlays (`FeaturesDetailsDropdownReceiver`,
-  `FeatureEditDropdownReceiver`, `FeatureEditListUserSelect`), written
-  back through the store. With them, File Overlays' rows open onto their
-  folders and features (`FeatureSetHierarchyListItem`'s children,
-  `FeatureHierarchyListItem`), and the Overlay Manager's search finds
-  features (`find`), as 5.5 does (moved here from G4.1c, owner
-  2026-11-30). Gate: a model test of an edit kept across a relaunch, and
-  the owner's hand check.
+- **c, feature details and editing**, in three PRs (owner, 2026-12-01:
+  5.5's side is about 3,900 lines in three features):
+  - **c1 `g4/feature-rows`.** File Overlays' rows open onto their folders
+    and features (`FeatureSetHierarchyListItem`'s children,
+    `FeatureHierarchyListItem`: eye, go to, delete), and the Overlay
+    Manager's search finds features (`find`), as 5.5 does (moved here
+    from G4.1c, owner 2026-11-30). Gate: a pixel gate for a feature's eye
+    and delete across a relaunch, and the owner's hand check.
+  - **c2 `g4/feature-details`.** A feature clicked on the map (5.5's
+    `FeatureDataStoreDeepMapItemQuery` hit test and its feature menus)
+    and its details (`FeaturesDetailsDropdownReceiver`: the Metadata tab's
+    HTML, the Details tab). Gate: the owner's hand check.
+  - **c3 `g4/feature-edit`.** 5.5's style editor
+    (`FeatureEditDropdownReceiver`, `FeatureEditDetailsView`: colour,
+    thickness, opacity, icon), opened from the details, a row's edit
+    button and Multi-Select's Edit Features (`FeatureEditListUserSelect`),
+    written back through the store. Gate: a model test of an edit kept
+    across a relaunch, and the owner's hand check.
 
 #### G4.3, FalconView
 
@@ -507,7 +516,7 @@ sniffing, scan order, the refresh, and the one scan per launch.
 - the content resolvers, the Overlay Manager groups and the parse-error
   notices (stderr for now) come with G4.1c;
 - the importers come with G4.1b;
-- the feature details and edit receivers come with G4.2c;
+- the feature details and edit receivers come with G4.2c2 and c3;
 - the exporters come with G4.8.
 
 **Dev Mac:** Homebrew had replaced `openssl@3` with `openssl@4`, and the
@@ -682,9 +691,8 @@ listeners.
     box. Self-Authored drops every row: `MapItemFilter` rejects feature
     sets.
   - 5.5 opens a row onto its folders and features, and its search finds
-    features. Those rows come with feature details (G4.2c, owner
-    2026-11-30); until then a click on a row does nothing and a search
-    finds no file rows.
+    features. Those rows came with G4.2c1 (owner 2026-11-30); before it a
+    click on a row did nothing and a search found no file rows.
 
 **Gate:**
 
@@ -1087,3 +1095,127 @@ not the engine's `IOProvider`.
   (no Go To), the eye on a table and on the file, "Skipped Duplicate
   Import", a relaunch, and Multi-Select delete (a row: nothing; the
   file's list: off the map and the disk).
+
+## G4.2c1 as built (`g4/feature-rows`)
+
+5.5's File Overlays rows opened, read from
+`com.atakmap.android.features`: `FeatureSetHierarchyListItem`
+(`getChildAt`, `createChildSet`, `fillWindow`, `getUID`, `isVisible`,
+`setVisible`), `FeatureHierarchyListItem` (`iconUriFromStyle`,
+`colorFromStyle`, `setVisible`, `delete`, `goTo`, `getPoint`),
+`FeatureDataStorePathUtils` (`processPath`, `getFolder`),
+`FeatureDataStoreHierarchyListItem.find`, `FeatureHierarchyUtils.getAltitude`,
+the kernel's `Utils.isFeatureVisible`, and the click in
+`HierarchyListReceiver.HierarchyListItemClickListener` with
+`MapTouchController.goTo`.
+
+**The engine** (`dev/g2/render`):
+
+- `FeatureSetRoots` builds 5.5's whole folder tree (`PathEntry`s, by
+  `processPath`), not only the roots. `addChildren` gives a folder's rows:
+  its folders by name (case ignored), then its own feature set's features
+  by name, or by distance from a point when it holds fewer than 2,000
+  (`MAX_DISTANCE_SORT`). A feature row carries its name, id, eye (none
+  when the store keeps no visibility per feature), style icon and colour,
+  envelope, a point's altitude (relative ones over the terrain) and
+  whether the store deletes features. `addFound` is the lists' search.
+  `setFeatureVisible` and `deleteFeature` check the store's flags first.
+- `OverlayStore` and `GeoPackages`: `children`, `find`, and a folder's eye
+  by its trail (the folders from the root down). `OverlayStore` has the
+  feature eye and delete; a GeoPackage's store has neither
+  (`MODIFY_PROHIBITED`, `VISIBILITY_SETTINGS_FEATURESET`).
+- `EngineBridge`: `overlayChildren`, `findOverlayFeatures`,
+  `setOverlayFeatureVisible`, `deleteOverlayFeature`, `geoPackageChildren`,
+  `findGeoPackageFeatures`. `setOverlayVisible` and `setGeoPackageVisible`
+  take a trail (`String[]`) instead of a root folder.
+- `EngineBridge.zipEntry`: a `zip://` icon's bytes, for the rows' icons.
+- `RemoteIcons` (`EngineBridge.remoteIcon`): an `http(s)://` icon, as 5.5's
+  `ATAKUtilities.setIcon` loads one for a row, and the URL icon cache
+  `Databases/iconcache.sqlite` (`GLMapComponent.initializeIconCacheDB`),
+  seeded from 5.5's `dbs/iconcache.sqlite` asset, now in
+  `dev/g2/render/resources/assets/dbs`.
+- `RenderSmoke`: `--print-tree` (with each feature's icon, and a zip or
+  http icon's size), `--find-features`, `--hide-feature`, `--delete-feature`.
+
+**The app** (`MacTAKCot`, `MacTAKComms`, `MacTAK`):
+
+- `FileOverlayRow` has a trail and, while open, its children
+  (`FileOverlayChild`: a folder row, or a `FeatureRow`). `FeatureChildren`
+  reads the engine's rows; `FileOverlays.lists` and `GeoPackageImporter.lists`
+  read the rows `open` names, and the open folders below them.
+- `OverlayTree`: an open row's nodes in the store's order, a folder with
+  `import_folder_icon`, a feature with its icon in its colour and its id
+  for its uid. `search` takes the store's answer for each File Overlays
+  list's find.
+- `OverlayManager`: a feature's eye and delete go to its store.
+- The Overlay Manager: a row opens in place (5.5 pushes it). A feature
+  row shows its position, range, bearing and altitude (`adaptLocationItem`).
+  A click goes to it, selects it and shows it if hidden; in Multi-Select it
+  only goes to it. `IconCache` reads an icon from a file too, and asks
+  after one loading over the web until it arrives.
+
+**As 5.5, quirks included:**
+
+- 5.5 parses KML with OGR (`OgrSpatialDb`'s hint), and its LIBKML driver
+  makes a layer per folder named by the folder alone, so a KML's nested
+  folders each show as a root row; KML never gives a row below a root.
+  Folder rows below a root come only where a provider puts `/` in a
+  feature set's name. (`overlay-folders.kml`: Roads and Trails, both at
+  the top.)
+- Only the roots are tested against the field of view; a row's folders
+  and features aren't.
+- The search asks each source list (its type) and each GeoPackage's list
+  (no type), with `%term%`, or `term%` for one letter, up to 250 by name,
+  in the view's box when Show All is off.
+- A feature's uid is its id alone, so a search keeps one of two features
+  with the same id in two stores (here the first found; 5.5's map keeps
+  the last).
+- A feature row has no pan or send button (`getExtraView` hides them); its
+  edit button comes with c3. A GeoPackage's feature has no eye and no
+  delete, but goes to.
+- A point goes to as a Marker (fitted into 1/18th of the view and
+  focused), anything else as a shape (fitted). The radial and details 5.5
+  opens with it come with c2.
+- A row whose one feature set holds the only hidden feature reads as
+  hidden (the store's `visibleOnly` answer for the set).
+
+**How macTAK does it** (the same rows, built differently): 5.5 reads a
+row's features in windows of 100 as the list scrolls (up to 500 kept);
+macTAK reads them all when the row opens, and again on each refresh while
+it is open. A KMZ's own icon (`zip://KMZ!/ENTRY`) is read by the engine
+(`EngineBridge.zipEntry`) as 5.5's `ZipBitmapLoaderSpi` reads it: the
+path split at its `!`, the entry after `!/`, local files only. An icon over
+the web goes through the map's own bitmap loader, as 5.5's `setIcon` sends
+it (`bitmapLoaderLoadIcon`): the URL icon cache first, then a fetch with
+"User-Agent: TAK", a 500 ms connect and a 5 s read timeout, and an icon
+under 128x128 kept in the cache. As in 5.5, it loads on three threads,
+shows nothing while it loads, and is tried once a session; a failed one
+stays blank until a relaunch. The cache is 5.5's file, seeded with 5.5's
+100 Google Earth icons (`maps.google.com/mapfiles/kml/...`), so those show
+offline; the map's own icons share it. HTTPS certificates are checked (the
+JVM's default), as G4.1d's remote import checks them. One difference: 5.5
+loads a loaded icon again through the loader on each bind; macTAK keeps
+its bytes. Asset, base64 and file icons show too.
+
+**Gate:**
+
+- `dev/g4/test/feature-rows.sh` (CI): `overlay-folders.kml`'s rows open
+  onto their features, the search finds "trail", the prefix "r" and
+  nothing for "zzz"; Red road's eye takes its pixels and leaves Blue
+  trail's, and a relaunch keeps it hidden in the map and the rows; Green
+  path's delete takes its pixels and it stays gone after a relaunch. The
+  hidden check fails when another feature is hidden, the deleted check
+  when the name isn't in the store. A KMZ's own icon reads as a 16x16
+  image for its row, and an entry the KMZ doesn't hold doesn't. An icon
+  on a loopback server loads (16x16), fetched with "User-Agent: TAK", and
+  after a relaunch with the server gone it still loads, from the cache; a
+  URL the server doesn't have is unreadable; Google Earth's
+  `paddle/blu-blank.png` loads at the seed's 32x32 (Google's own is
+  64x64), so it came from the seed, not the network.
+- `OverlayTreeTests` (+5): an open row's order and nodes, a feature with
+  no icon, the search asking each File Overlays list, distance from a
+  feature's centre, a feature's centre. `FeatureRowsTests` (6): only open
+  rows read, the fields, open folders below, the search. `OverlayManagerTests`
+  (+2): a feature's eye and delete, a folder's trail; a GeoPackage
+  feature's lack of both.
+- Owner hand check: not yet run.

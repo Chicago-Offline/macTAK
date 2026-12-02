@@ -45,9 +45,14 @@
 //   buildQueryParams2). Self-Authored, a map-item filter, drops every row
 //   (MapItemFilter rejects FeatureSetHierarchyListItem), so the lists
 //   empty and hide. A source list's count is its rows and its features
-//   (getDescendantCount is the features); a row's is its own counts. A
-//   search finds no file rows: 5.5's finds features, whose rows come with
-//   G4.2c.
+//   (getDescendantCount is the features); a row's is its own counts.
+//   An open row (G4.2c) lists, in the store's order, the folders below it
+//   (FeatureSetHierarchyListItem rows of their own, import_folder_icon, not
+//   filtered) and then its own features (FeatureHierarchyListItem, its
+//   style's icon in its colour); a closed one has its counts only. A search
+//   asks each source list's find (FeatureDataStoreHierarchyListItem.find:
+//   the features whose names hold the term, in the field of view when it is
+//   on), which the store answers (`features`); its rows are features.
 //   Beside the source lists, the "Geopackage" parent (G4.2b;
 //   GeopackageMapComponent's MapOverlayParent, added to File Overlays): a
 //   list per GeoPackage file (GeoPackageMapOverlay), titled by its name, its
@@ -121,6 +126,8 @@ public enum OverlayTree {
         var kind: Kind = .item
         /// A File Overlays row's file and folder; nil for anything else.
         public var file: FileOverlayRow?
+        /// A feature's row (G4.2c); nil for anything else.
+        public var feature: FeatureRow?
         /// A File Overlays source list's type; nil for anything else.
         public var fileSource: String?
         /// A GeoPackage's list: the file; nil for anything else.
@@ -150,7 +157,8 @@ public enum OverlayTree {
         public static func == (a: Node, b: Node) -> Bool {
             a.id == b.id && a.uid == b.uid && a.title == b.title && a.icon == b.icon && a.iconColor == b.iconColor
                 && a.item == b.item && a.children == b.children && a.order == b.order && a.kind == b.kind
-                && a.file == b.file && a.fileSource == b.fileSource && a.geoPackage == b.geoPackage
+                && a.file == b.file && a.feature == b.feature && a.fileSource == b.fileSource
+                && a.geoPackage == b.geoPackage
                 && a.counts?.child == b.counts?.child && a.counts?.descendant == b.counts?.descendant
                 && a.remote == b.remote && a.remoteTrail == b.remoteTrail
         }
@@ -177,7 +185,7 @@ public enum OverlayTree {
         }
 
         /// The point the distance sort measures from.
-        var center: CotPoint? { item?.center }
+        var center: CotPoint? { item?.center ?? feature?.center }
 
         /// EmptyListFilter: an empty list that hides when empty.
         var isHiddenEmpty: Bool { isList && (children?.isEmpty ?? true) && uid != OverlayTree.markersID }
@@ -263,13 +271,7 @@ public enum OverlayTree {
         func files(_ list: FileOverlayList, rows: [FileOverlayRow]) -> Node {
             let here = list.geoPackage.map { "/" + fileOverlaysID + "/" + geoPackagesID + "/" + $0 }
                 ?? "/" + fileOverlaysID + "/" + list.type
-            let children = rows.map { row in
-                var n = Node(id: here + "/" + row.uid, uid: row.uid, title: row.title, icon: list.icon, order: -1,
-                             kind: .features)
-                n.file = row
-                n.counts = (row.childCount, row.descendantCount)
-                return n
-            }.sorted(by: alphabetical)
+            let children = rows.map { fileRow($0, icon: list.icon, path: here) }.sorted(by: alphabetical)
             // getUID: the store's URI and its type filter (a GeoPackage's has none)
             let uid = list.geoPackage.map { URL(fileURLWithPath: $0).absoluteString + "::null" }
                 ?? "spatial2::" + list.type
@@ -277,6 +279,26 @@ public enum OverlayTree {
                          children: children, order: -1, kind: .features)
             if let path = list.geoPackage { n.geoPackage = path } else { n.fileSource = list.type }
             n.counts = (children.count, rows.reduce(0) { $0 + $1.descendantCount })
+            return n
+        }
+
+        /// A FeatureSetHierarchyListItem: its counts, and its children in the
+        /// store's order once it is open.
+        func fileRow(_ row: FileOverlayRow, icon: String?, path: String) -> Node {
+            let here = path + "/" + row.uid
+            var n = Node(id: here, uid: row.uid, title: row.title, icon: icon, order: -1, kind: .features)
+            n.file = row
+            n.counts = (row.childCount, row.descendantCount)
+            n.children = row.children.map { children in
+                children.map { child in
+                    switch child {
+                    case .folder(let folder):
+                        return fileRow(folder, icon: OverlayTree.drawable("import_folder_icon"), path: here)
+                    case .feature(let feature):
+                        return OverlayTree.featureNode(feature, path: here)
+                    }
+                }
+            } ?? []
             return n
         }
 
@@ -313,15 +335,28 @@ public enum OverlayTree {
         }
     }
 
+    /// A FeatureHierarchyListItem's row: its name, its style's icon in its
+    /// colour, its id its uid.
+    static func featureNode(_ feature: FeatureRow, path: String) -> Node {
+        var n = Node(id: path + "/" + feature.uid, uid: feature.uid, title: feature.name, icon: feature.icon,
+                     iconColor: feature.icon == nil ? nil : String(format: "#%08X", feature.color), order: -1)
+        n.feature = feature
+        return n
+    }
+
     // MARK: - searching
 
     /// The rows under `top` (the top-level lists) a search for `term`
     /// finds; none for an empty term (searchListAndFilterResults).
-    public static func search(_ term: String, in top: [Node], sort: Sort = .alphabetical) -> [Node] {
+    /// `features` answers a File Overlays list's find: the features of a
+    /// source list (`fileSource`) or a GeoPackage's list (`geoPackage`)
+    /// whose names hold the term.
+    public static func search(_ term: String, in top: [Node], sort: Sort = .alphabetical,
+                              features: (Node, String) -> [FeatureRow] = { _, _ in [] }) -> [Node] {
         guard !term.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         var found: [Node] = []
         for list in top {
-            found += find(term, in: list)
+            found += find(term, in: list, features: features)
             // The root search (rootSearchEngine) lowers the title, not the term.
             if list.title.lowercased().contains(term) { found.append(list) }
         }
@@ -330,12 +365,16 @@ public enum OverlayTree {
     }
 
     /// A list's Search.find, by its class; each lowers the term first.
-    private static func find(_ term: String, in list: Node) -> [Node] {
+    private static func find(_ term: String, in list: Node, features: (Node, String) -> [FeatureRow]) -> [Node] {
         let term = term.lowercased()
         let rows = list.children ?? []
         switch list.kind {
-        case .item, .features:
+        case .item:
             return []
+        case .features:
+            // FeatureDataStoreHierarchyListItem.find: the store's features
+            guard list.fileSource != nil || list.geoPackage != nil else { return [] }
+            return features(list, term).map { featureNode($0, path: list.id) }
         case .resources:
             // RemoteResourcesOverlayListModel: a top row by title, URL or type.
             guard list.remote == nil else { return [] }
@@ -345,7 +384,7 @@ public enum OverlayTree {
             }
         case .parent:
             // MapOverlayParent: its lists' finds, not their titles.
-            return rows.flatMap { find(term, in: $0) }
+            return rows.flatMap { find(term, in: $0, features: features) }
         case .group:
             // MapGroupHierarchyListItem: deepFindItems(field, "*term*").
             // String.matches: the whole value.
@@ -360,7 +399,7 @@ public enum OverlayTree {
             // ListModelImpl: a row by its title, else into a list.
             return rows.flatMap { row -> [Node] in
                 if !row.title.isEmpty, row.title.lowercased().contains(term) { return [row] }
-                return row.kind == .overlay ? find(term, in: row) : []
+                return row.kind == .overlay ? find(term, in: row, features: features) : []
             }
         }
     }

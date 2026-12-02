@@ -15,14 +15,23 @@ final class FakeOverlayEngine: OverlayEngine {
     var added: [(path: String, hint: String)] = []
     var imported: [(path: String, hint: String, hide: Bool)] = []
     var removed: [String] = []
-    var visibility: [(path: String, root: String?, visible: Bool)] = []
+    var visibility: [(path: String, trail: [String]?, visible: Bool)] = []
+    /// overlayChildren's rows, by the folder's file and trail.
+    var children: [String: [String]] = [:]
+    /// The folders read, and where from.
+    var read: [(trail: [String], from: (lat: Double, lon: Double)?)] = []
+    /// findOverlayFeatures' rows, and what each search asked.
+    var found: [String] = []
+    var searches: [(type: String, terms: String)] = []
+    var featureVisibility: [(fid: Int64, visible: Bool)] = []
+    var deletedFeatures: [Int64] = []
     /// The box each overlayRoots call asked about.
     var boxes: [(west: Double, south: Double, east: Double, north: Double)?] = []
 
     func addOverlay(path: String, hint: String) { added.append((path, hint)) }
     func importOverlay(path: String, hint: String, hide: Bool) { imported.append((path, hint, hide)) }
     func removeOverlay(path: String) { removed.append(path) }
-    func setOverlayVisible(path: String, root: String?, visible: Bool) { visibility.append((path, root, visible)) }
+    func setOverlayVisible(path: String, trail: [String]?, visible: Bool) { visibility.append((path, trail, visible)) }
     func overlays() -> [(path: String, type: String)]? { stored }
 
     func overlayRoots(box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
@@ -35,6 +44,33 @@ final class FakeOverlayEngine: OverlayEngine {
         return results
     }
 
+    func overlayChildren(path: String, trail: [String], from: (lat: Double, lon: Double)?) -> [String]? {
+        read.append((trail, from))
+        return stored == nil ? nil : children[path + "#" + trail.joined(separator: "/")] ?? []
+    }
+
+    func findOverlayFeatures(type: String, terms: String,
+                             box: (west: Double, south: Double, east: Double, north: Double)?) -> [String]? {
+        searches.append((type, terms))
+        return stored == nil ? nil : found
+    }
+
+    func setOverlayFeatureVisible(fid: Int64, visible: Bool) { featureVisibility.append((fid, visible)) }
+    func deleteOverlayFeature(fid: Int64) { deletedFeatures.append(fid) }
+
+    /// One children row for a folder: "folder", name, uid, shown, counts.
+    static func folder(_ name: String, uid: String = "1", shown: Bool = true, child: Int = 1,
+                       descendant: Int = 1) -> [String] {
+        ["folder", name, uid, shown ? "1" : "0", "\(child)", "\(descendant)"] + Array(repeating: "", count: 7)
+    }
+
+    /// One children or search row for a feature.
+    static func feature(_ name: String, fid: Int64, shown: String = "1", icon: String = "", color: Int32 = -1,
+                        point: Bool = true, bounds: (Double, Double, Double, Double) = (-122.445, 37.795, -122.445, 37.795),
+                        altitude: String = "NaN", deletable: Bool = true) -> [String] {
+        ["feature", name, "\(fid)", shown, icon, "\(color)", point ? "1" : "0", "\(bounds.0)", "\(bounds.1)",
+         "\(bounds.2)", "\(bounds.3)", altitude, deletable ? "1" : "0"]
+    }
     /// One roots row: path, type, folder, shown, counts, bounds, in view.
     static func row(_ path: String, _ type: String, _ folder: String, shown: Bool = true, child: Int = 1,
                     descendant: Int = 1, bounds: String = "-122.446,37.795,-122.444,37.795",

@@ -189,12 +189,12 @@ final class FileOverlaysImportTests: XCTestCase {
             + FakeOverlayEngine.row("/o/b.kml", "kml", "b", inView: false) + FakeOverlayEngine.row("/o/c.gpx", "GPX", "c")
         let row = try XCTUnwrap(overlays.lists().first { $0.type == "kml" }?.rows.first)
         overlays.setVisible(row, false)
-        XCTAssertEqual(engine.visibility.last?.root, "a")
+        XCTAssertEqual(engine.visibility.last?.trail, ["a"])
         engine.visibility = []
         overlays.setVisible(type: "kml", true)
         XCTAssertEqual(Set(engine.visibility.map(\.path)), ["/o/a.kml", "/o/b.kml"], "every kml file, once each")
         XCTAssertEqual(engine.visibility.count, 2)
-        XCTAssertTrue(engine.visibility.allSatisfy { $0.root == nil && $0.visible })
+        XCTAssertTrue(engine.visibility.allSatisfy { $0.trail == nil && $0.visible })
     }
 
     func testDeleteTakesTheFileOffTheStoreAndTheDisk() async throws {

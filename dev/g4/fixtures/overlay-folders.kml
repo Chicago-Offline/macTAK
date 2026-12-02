@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- G4.2c's folders fixture (dev/g4/test/feature-rows.sh): three lines,
+     8 px wide, east-west in San Francisco, in nested folders, so a File
+     Overlays row opens onto a folder and features:
+
+       Roads           Red road    37.7956 N
+         Trails        Blue trail  37.7950 N
+                       Green path  37.7944 N
+
+     KML colours are aabbggrr. -->
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>overlay-folders</name>
+    <Style id="red"><LineStyle><color>ff0000ff</color><width>8</width></LineStyle></Style>
+    <Style id="blue"><LineStyle><color>ffff0000</color><width>8</width></LineStyle></Style>
+    <Style id="green"><LineStyle><color>ff00ff00</color><width>8</width></LineStyle></Style>
+    <Folder>
+      <name>Roads</name>
+      <Placemark>
+        <name>Red road</name>
+        <styleUrl>#red</styleUrl>
+        <LineString><coordinates>-122.4462,37.7956,0 -122.4438,37.7956,0</coordinates></LineString>
+      </Placemark>
+      <Folder>
+        <name>Trails</name>
+        <Placemark>
+          <name>Blue trail</name>
+          <styleUrl>#blue</styleUrl>
+          <LineString><coordinates>-122.4462,37.7950,0 -122.4438,37.7950,0</coordinates></LineString>
+        </Placemark>
+        <Placemark>
+          <name>Green path</name>
+          <styleUrl>#green</styleUrl>
+          <LineString><coordinates>-122.4462,37.7944,0 -122.4438,37.7944,0</coordinates></LineString>
+        </Placemark>
+      </Folder>
+    </Folder>
+  </Document>
+</kml>

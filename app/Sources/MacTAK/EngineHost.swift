@@ -222,6 +222,13 @@ final class EngineHost: ObservableObject {
         return engine.ogrDriverName(path: path)
     }
 
+    /// Whether the Access database at `path` has a row in `table`, for the
+    /// FalconView resolvers (G4.3); false until the engine runs.
+    func msAccessHasRows(_ path: String, table: String) -> Bool {
+        guard state == .running, let engine else { return false }
+        return engine.msAccessHasRows(path: path, table: table)
+    }
+
     var markerEngine: EngineBridge? {
         guard state == .running, let engine, engine.markersReady else { return nil }
         return engine

@@ -67,7 +67,7 @@ public final class EngineBridge {
     private let midViewState, midAsset, midGoTo, midZipEntry, midRemoteIcon, midMetadataEntry: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
-    private let midOgrDriverName: jmethodID
+    private let midOgrDriverName, midMsAccessHasRows: jmethodID
     private let midImportGeoPackage, midDeleteGeoPackage, midSetGeoPackageVisible: jmethodID
     private let midGeoPackageResults, midGeoPackageRoots, midGeoPackageBounds: jmethodID
     private let midOverlayChildren, midFindOverlayFeatures, midSetOverlayFeatureVisible: jmethodID
@@ -119,6 +119,7 @@ public final class EngineBridge {
         midOverlayResults = try jni.staticMethod(cls, "overlayResults", "()[Ljava/lang/String;")
         midOverlayRoots = try jni.staticMethod(cls, "overlayRoots", "(DDDD)[Ljava/lang/String;")
         midOgrDriverName = try jni.staticMethod(cls, "ogrDriverName", "(Ljava/lang/String;)Ljava/lang/String;")
+        midMsAccessHasRows = try jni.staticMethod(cls, "msAccessHasRows", "(Ljava/lang/String;Ljava/lang/String;)Z")
         midImportGeoPackage = try jni.staticMethod(cls, "importGeoPackage", "(Ljava/lang/String;Z)V")
         midDeleteGeoPackage = try jni.staticMethod(cls, "deleteGeoPackage", "(Ljava/lang/String;)V")
         midSetGeoPackageVisible = try jni.staticMethod(cls, "setGeoPackageVisible",
@@ -419,6 +420,21 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 1)
             a[0].l = jp
             return try jni.callStaticString(cls, midOgrDriverName, a)
+        }
+    }
+
+    /// Whether the Access database at `path` opens and `select * from
+    /// <table>` gives a row: the FalconView resolvers' check (G4.3); false
+    /// when the engine can't open it.
+    public func msAccessHasRows(path: String, table: String) -> Bool {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jt = try jni.newString(table)
+            defer { jni.deleteLocalRef(jt) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = jp; a[1].l = jt
+            return try jni.callStaticBool(cls, midMsAccessHasRows, a)
         }
     }
 

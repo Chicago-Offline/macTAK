@@ -346,6 +346,37 @@ public final class EngineBridge {
     }
 
     /**
+     * The FalconView resolvers' check (G4.3): 5.5's {@code
+     * MsAccessDatabaseFactory.createDatabase(file)} and a first row from
+     * {@code select * from TABLE} ("Main" for a DRW, "Points" for an LPT).
+     * False when the file is missing or isn't an Access database. 5.5
+     * catches nothing there, so a failed open or query throws out of
+     * {@code match}; here it is logged and answers no match, since a throw
+     * can't cross the JNI call.
+     */
+    public static boolean msAccessHasRows(String path, String table) {
+        final java.io.File file = new java.io.File(path);
+        if (!file.exists()) {
+            System.err.println("EngineBridge: Access database does not exist: " + path);
+            return false;
+        }
+        com.atakmap.database.DatabaseIface database = null;
+        com.atakmap.database.CursorIface cursor = null;
+        try {
+            database = com.atakmap.map.formats.msaccess.MsAccessDatabaseFactory.createDatabase(file);
+            if (database == null) return false;
+            cursor = database.query("select * from " + table, null);
+            return cursor != null && cursor.moveToNext();
+        } catch (Throwable t) {
+            System.err.println("EngineBridge: Error occurred reading " + table + " from " + path + ": " + t);
+            return false;
+        } finally {
+            if (cursor != null) cursor.close();
+            if (database != null) database.close();
+        }
+    }
+
+    /**
      * The File Overlays rows, eight fields each: path, type, root folder,
      * shown ("1"/"0"), child count, descendant count, the file's bounds
      * "minX,minY,maxX,maxY" or "", and whether a feature meets the box west,

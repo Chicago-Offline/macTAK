@@ -387,7 +387,9 @@ macTAK still gates them in each PR (owner, 2026-11-29), so it needs one
 real file of each:
 
 - **DRW and LPT:** public samples with a known licence, found in
-  G4.3's PR. The owner picks among them before any is checked in.
+  G4.3's PR. The owner picks among them before any is checked in. None
+  turned up (GitHub, Peregrine, Falconvert and Excel2FV hold none), so
+  macTAK writes its own with Jackcess (owner, 2026-12-02; §G4.3 as built).
 - **MVT:** tiles generated from an existing GeoJSON fixture with an open
   tool, in G4.4b's PR.
 
@@ -512,7 +514,7 @@ sniffing, scan order, the refresh, and the one scan per launch.
   `geojson-zipped`, so a zipped GeoJSON in `overlays/` doesn't parse
   there either, and macTAK keeps that;
 - FalconView's and MVT's icons, which are Android resources, come with
-  G4.3 and G4.4b;
+  G4.3 (done) and G4.4b;
 - the content resolvers, the Overlay Manager groups and the parse-error
   notices (stderr for now) come with G4.1c;
 - the importers come with G4.1b;
@@ -1466,6 +1468,84 @@ selected paths, `gui/ColorPalette` and `ColorPicker`, layout
   opacity, the palette's preview and Custom, Markers and Spot Map icons,
   Multi-Select's Edit Features and unchecking under a checked list, and
   the edits kept across a relaunch.
+
+## G4.3 as built (`g4/falconview`)
+
+5.5's FalconView import, read from `gov.tak.api.importfiles`'
+`ImportDRWResolver` and `ImportLPTResolver`, `ImportFilesTask.
+GetKernelSorters`, the app's `FalconViewSpatialDb`,
+`FalconViewContentHandler` and `FalconViewContentResolver`, and takkernel's
+`FalconViewFeatureDataSource` (C++) and `MsAccessDatabaseFactory`.
+
+**The engine** already had what 5.5 has: `FalconViewFeatureDataSource`
+over mdbtools, registered at priority 2 by `LayerStore` (G4.1a), and the
+content sources' `falconview` hint. What G4.3 adds:
+
+- `EngineBridge.msAccessHasRows(path, table)`: 5.5's
+  `MsAccessDatabaseFactory.createDatabase` and a first row from `select *
+  from TABLE`. 5.5 catches nothing there, so a failed open or query throws
+  out of `match`. A throw can't cross the JNI call, so macTAK logs it and
+  answers no.
+- 5.5's LPT icons: `asset://lpticons/lpt_<name>.png`, the name lower-cased
+  with spaces and dashes made underscores, and `blue local` when the
+  column is empty. All 217 of the app's `assets/lpticons` are copied into
+  `dev/g2/render/resources/assets/lpticons`, where `ClasspathAssets` serves
+  them. `ic_falconview_lpt` and `ic_falconview_drw` (5.5's xhdpi
+  drawables) go into `resources/res/drawable`.
+
+**The resolvers** (`MacTAKComms/ImportFiles/ImportFalconViewResolvers.swift`):
+
+- DRW: a `.drw` whose table `Main` has a row. LPT: a `.lpt` whose table
+  `Points` has a row. Both sort into `overlays/`, with content type `DRW`
+  or `LPT` and MIME `application/x-msaccess`, which the FalconView content
+  sources' importers take.
+- They take `GetKernelSorters`' places: DRW after KML (`DRW File`), LPT
+  after the GPX route resolver. 5.5 names LPT's resolver with
+  `R.string.gpx_file`, `GPX File`, not `lpt_file`; ported as that.
+- The query is the engine's (`ImportResolvers.msAccessHasRows`, on the
+  main thread, as the KMZ resolver's `ogr.Open` is). With no engine,
+  neither matches.
+- The Overlay Manager's LPT and DRW lists take 5.5's icons
+  (`FalconViewSpatialDb.getIconPath`).
+
+**The fixtures** (`dev/g4/fixtures`): `falconview-line.drw` and
+`falconview-points.lpt`, Jet 4 (Access 2000) databases written by
+`falconview/MakeFalconView.java` over Jackcess 4.0.5 (Apache-2.0).
+`falconview/make-falconview.sh` fetches it and its two dependencies from
+Maven Central, pinned by SHA-256, into `~/.cache/mactak/jackcess`; run it
+only to change the files. Jackcess is a dev tool and doesn't ship. 5.5
+reads both tables by column position, never by name, so the generator
+names only what it reads:
+
+- DRW `Main`: item number, data type, data. Item 1 is an open red
+  polyline (colour 249), 8 px, along `overlay-line.kml`'s line; item 2 a
+  closed square outlined black and filled solid blue (252).
+- LPT `Points`: id, description, latitude, longitude, elevation, eight
+  columns 5.5 doesn't read, then the icon at column 13. One point is
+  `redstar`, the other has no icon name, so it gets 5.5's default.
+
+They are macTAK's, not FalconView's, so a field a real file has and 5.5's
+reader ignores isn't here.
+
+**Gate:**
+
+- `dev/g4/test/falconview.sh` (CI): the DRW's red line and blue fill, and
+  the LPT's red star and default blue icon, drawn from the store with the
+  `falconview` hint, two items each. The Access check
+  (`RenderSmoke --access-rows`) answers yes for each fixture's own table,
+  and no for the other table, a text file named `.drw` (a CAD drawing has
+  that extension too), an empty file and a missing one, without crashing.
+  The pixel checks must fail for the DRW given to `ogr` and on an empty
+  store.
+- `FalconViewResolverTests` (5): each resolver's match and types, their
+  places and names in `GetKernelSorters`, the content sources' icons, and
+  both imported through the chain to the store with the `falconview`
+  hint. `ImportResolverTests` counts 13 sorters.
+- Owner hand check: PASSED (2026-12-02), in the rebuilt app with both
+  fixtures imported through File > Import…: the line, the filled square,
+  the red star and the default icon on the map; the DRW and LPT lists
+  with their icons; the feature rows, go-to, eye and delete; all kept
+  across a relaunch.
 
 ## Traps
 

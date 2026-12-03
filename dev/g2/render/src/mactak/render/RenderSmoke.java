@@ -126,6 +126,9 @@ public final class RenderSmoke {
       + "                details (G4.2c2: \"render-smoke: hit\" and \"render-smoke: html\"; repeatable)\n"
       + "  --metadata-entry FILE URL  print what a feature of FILE's Metadata tab gets for URL\n"
       + "                (G4.2c2, 5.5's shouldInterceptRequest; repeatable)\n"
+      + "  --access-rows FILE TABLE  print whether the Access database FILE has a row in TABLE,\n"
+      + "                as the DRW and LPT resolvers ask (G4.3, EngineBridge.msAccessHasRows;\n"
+      + "                repeatable)\n"
       + "  --edit KIND TARGET WHAT VALUE  open the style editor (G4.2c3) on a feature (KIND\n"
       + "                feature, TARGET its name), a row's edit button (row, FILE:FOLDER/FOLDER)\n"
       + "                or a content source's list (type, its type), print its state, make\n"
@@ -219,6 +222,7 @@ public final class RenderSmoke {
         final java.util.List<String> featureDeletes = new java.util.ArrayList<>();
         final java.util.List<double[]> featureHits = new java.util.ArrayList<>();
         final java.util.List<String[]> metadataEntries = new java.util.ArrayList<>();
+        final java.util.List<String[]> accessRows = new java.util.ArrayList<>();
         final java.util.List<String[]> featureEdits = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> editedRuns = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
@@ -272,6 +276,7 @@ public final class RenderSmoke {
                     case "--delete-feature": featureDeletes.add(args[++i]); break;
                     case "--hit-feature": featureHits.add(parseLatLon(args[++i])); break;
                     case "--metadata-entry": metadataEntries.add(new String[] {args[++i], args[++i]}); break;
+                    case "--access-rows": accessRows.add(new String[] {args[++i], args[++i]}); break;
                     case "--edit": featureEdits.add(new String[] {args[++i], args[++i], args[++i], args[++i]}); break;
                     case "--expect-edited-run": editedRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
@@ -675,6 +680,7 @@ public final class RenderSmoke {
             for (double[] at : featureHits) printHit(view, ctx, scene, hits, at[0], at[1]);
         }
         for (String[] e : metadataEntries) printMetadataEntry(e[0], e[1]);
+        for (String[] q : accessRows) printAccessRows(q[0], q[1]);
         boolean heightsHold = true;
         for (ElevationChecks.Height e : heights)
             heightsHold &= e.check();
@@ -908,6 +914,17 @@ public final class RenderSmoke {
         final byte[] bytes = mactak.engine.EngineBridge.metadataEntry(file, url);
         System.out.println("render-smoke: metadata-entry " + new File(file).getName() + " " + url + ": "
                 + (bytes == null ? "none" : bytes.length + " bytes"));
+    }
+
+    /**
+     * {@code --access-rows FILE TABLE}: the DRW and LPT resolvers' check
+     * (EngineBridge.msAccessHasRows): "render-smoke: access-rows NAME TABLE:
+     * yes" or "... no".
+     */
+    private static void printAccessRows(String file, String table) {
+        final boolean rows = mactak.engine.EngineBridge.msAccessHasRows(file, table);
+        System.out.println("render-smoke: access-rows " + new File(file).getName() + " " + table + ": "
+                + (rows ? "yes" : "no"));
     }
 
     /** The names of the feature rows {@code r}, in order: "a, b", or "none". */

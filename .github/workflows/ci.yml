@@ -556,6 +556,14 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/feature-edit.sh dev/g2/build/feature-edit
 
+      - name: Draw FalconView DRW and LPT files (dev/g4/test/falconview.sh)
+        # G4.3's gate: 5.5's FalconViewFeatureDataSource parses a DRW (a red
+        # line, a blue-filled square) and an LPT (lpticons, 5.5's default
+        # icon) into the file overlays' store and they draw; the DRW and LPT
+        # resolvers' Access check answers yes and no without crashing
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/falconview.sh dev/g2/build/falconview
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →
@@ -659,6 +667,7 @@ jobs:
             dev/g2/build/geopackage/
             dev/g2/build/feature-rows/
             dev/g2/build/feature-details/
+            dev/g2/build/falconview/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

@@ -204,6 +204,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let open = { MainActor.assumeIsolated { host?.ogrDriverName(path) } }
                 return Thread.isMainThread ? open() : DispatchQueue.main.sync(execute: open)
             }
+            // the FalconView resolvers' Access query (G4.3), on the main thread too
+            resolvers.msAccessHasRows = { [weak host] path, table in
+                let query = { MainActor.assumeIsolated { host?.msAccessHasRows(path, table: table) ?? false } }
+                return Thread.isMainThread ? query() : DispatchQueue.main.sync(execute: query)
+            }
             overlays.notifier = notices
             overlays.fit = { [host] points in host.goTo(points, altitude: nil, marker: false, point: false) }
             notices.zoomTo = { [weak overlays] path in overlays?.goTo(path: path) }

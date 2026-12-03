@@ -58,6 +58,9 @@ public final class ImportResolvers: @unchecked Sendable {
     /// The engine's ogr.Open, for the KMZ resolver's last check (G4.2a);
     /// with none, no KMZ matches.
     public var ogrDriverName: ImportKMZResolver.OGRDriverName?
+    /// The engine's Access query, for the DRW and LPT resolvers (G4.3);
+    /// with none, neither matches.
+    public var msAccessHasRows: MsAccessHasRows?
     /// Toast.LENGTH_LONG, for the callbacks' toasts (GPXRouteCallback);
     /// called on the sorting thread.
     public var toast: (@Sendable (String) -> Void)?
@@ -80,12 +83,15 @@ public final class ImportResolvers: @unchecked Sendable {
         let overlays = atakDir.appendingPathComponent(SpatialDbContentSource.overlaysDirectory, isDirectory: true)
         var sorters: [ImportResolver] = [
             ImportKMLResolver(displayName: "KML File", destinationDir: overlays),
+            ImportDRWResolver(displayName: "DRW File", destinationDir: overlays, msAccessHasRows: msAccessHasRows),
             ImportGeoJsonResolver(displayName: "GeoJSON", destinationDir: overlays),
             ImportGeoJsonZResolver(displayName: "Zipped GeoJSON", destinationDir: overlays),
             ImportGMLResolver(displayName: "GML", destinationDir: overlays),
             ImportGMLZResolver(displayName: "Zipped GML", destinationDir: overlays),
             ImportGPXResolver(displayName: "GPX File", destinationDir: overlays),
             ImportGPXRouteResolver(displayName: "GPX File", destinationDir: overlays),
+            // 5.5 names it with R.string.gpx_file
+            ImportLPTResolver(displayName: "GPX File", destinationDir: overlays, msAccessHasRows: msAccessHasRows),
             ImportSHPResolver(displayName: "Shapefile", destinationDir: overlays),
             ImportSHPZResolver(displayName: "Zipped Shapefile", destinationDir: overlays),
         ]

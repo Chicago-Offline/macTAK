@@ -96,6 +96,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- FalconView drawing (`.drw`) and local points (`.lpt`) files import
+  (G4.3), as ATAK 5.5's `ImportDRWResolver` and `ImportLPTResolver` take
+  them: an Access database whose `Main` or `Points` table has a row is
+  sorted into `overlays/` and drawn by the engine's FalconView reader.
+  Lines, shapes and fills keep FalconView's colours, and local points use
+  5.5's FalconView icons (`lpticons`, "blue local" when a point names
+  none). Their Overlay Manager lists take 5.5's DRW and LPT icons. As in
+  5.5, the LPT resolver is named "GPX File", a name the Import Manager
+  shows only when it asks which of several matching resolvers to use.
 - A file overlay's features can be restyled (G4.2c3) with ATAK 5.5's
   style editor: colour, line thickness, fill opacity and a point's image
   (5.5's Markers, Mission and Spot Map icons). It opens from the details'

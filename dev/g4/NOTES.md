@@ -1541,6 +1541,11 @@ reader ignores isn't here.
   places and names in `GetKernelSorters`, the content sources' icons, and
   both imported through the chain to the store with the `falconview`
   hint. `ImportResolverTests` counts 13 sorters.
+- Owner hand check: PASSED (2026-12-02), in the rebuilt app with both
+  fixtures imported through File > Import…: the line, the filled square,
+  the red star and the default icon on the map; the DRW and LPT lists
+  with their icons; the feature rows, go-to, eye and delete; all kept
+  across a relaunch.
 
 ## Traps
 

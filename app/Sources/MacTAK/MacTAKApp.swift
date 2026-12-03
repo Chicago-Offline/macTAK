@@ -195,6 +195,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // 5.5's ImportFileSortedListener and NotifyingImportListener (G4.1c)
             resolvers.fileSortedListener = overlays.sortedListener
             resolvers.importListener = NotifyingImportListener(notifier: notices)
+            // DTEDZCallback's notices (G4.4a)
+            resolvers.notice = { [weak notices] id, title, message, tone in
+                Task { @MainActor in notices?.post(id: id, title: title, message: message, tone: tone, zoomTo: nil) }
+            }
             // the callbacks' toasts (G4.2a: GPXRouteCallback)
             resolvers.toast = { [networkUI] text in
                 Task { @MainActor in networkUI.toast(text) }

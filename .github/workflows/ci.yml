@@ -597,6 +597,14 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g2/render/test/elevation.sh
 
+      - name: Serve the ATAK directory's DTED (dev/g4/test/dted.sh)
+        # G4.4a's gate: DTED/ is elevation as 5.5's ElevationMapComponent
+        # serves it: a cell there at launch, and one landing while the map
+        # runs (the DTED watcher's event rebuilds the terrain), answer the
+        # height and draw the terrain; with no cell the check fails
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/dted.sh dev/g2/build/dted
+
       - name: Imagery and elevation can't reach the network (issue 155)
         # hostile rasters (a /vsicurl VRT, a GeoTIFF with a VRT .ovr, a
         # GDAL_WMS file) aimed at a loopback listener: stock GDAL must fetch,
@@ -668,6 +676,7 @@ jobs:
             dev/g2/build/feature-rows/
             dev/g2/build/feature-details/
             dev/g2/build/falconview/
+            dev/g2/build/dted/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

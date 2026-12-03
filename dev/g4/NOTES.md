@@ -1547,6 +1547,96 @@ reader ignores isn't here.
   with their icons; the feature rows, go-to, eye and delete; all kept
   across a relaunch.
 
+## G4.4a as built (`g4/dted`)
+
+5.5's DTED import, read from `gov.tak.api.importfiles`' `ImportDTEDResolver`
+and `ImportDTEDZResolver` (v1, v2), the app's `DTEDZCallback`,
+`ImportResolverCallbackRegistry`, `ImportFilesTask.GetKernelSorters`,
+`ElevationMapComponent` and `ElevationContentChangedDispatcher`, and
+takkernel's `Dt2FileWatcher` and `DtedElevationSource`.
+
+**The engine** (`mactak.render.AtakDted`), as `ElevationMapComponent`
+serves `DTED/`, in the app (`WindowApp`, with an ATAK directory) and in
+`RenderSmoke --atak-dir`:
+
+- a `DtedElevationSource` on `<atak>/DTED/`, attached whether the
+  directory exists or not (`findDtedPaths` doesn't check). It looks for
+  each cell's file on every query, so heights over a new cell answer at
+  once;
+- a "DTED" content-changed dispatcher, attached as well, and a
+  `Dt2FileWatcher` on the directory. Every 10 s the watcher scans it, and
+  when the coverage changes (never on its first scan) it fires the
+  dispatcher, so the terrain renderer rebuilds its tiles. 5.5's dispatcher
+  is package-private in the app, so `AtakDted` has its port. The watcher
+  is a daemon thread here, so its sleep never holds up an exit.
+- teardown detaches both sources and stops the watcher (G2 trap #73).
+
+The bundled GeoTIFF stays attached beside them. Where both cover a point,
+the engine's elevation manager takes the finer one.
+
+**The resolvers** (`MacTAKComms/ImportFiles/ImportDTEDResolvers.swift`),
+after DRW in 5.5's order:
+
+- `ImportDTEDResolver` ("DTED Cell", `DTED`, `application/dted`): a name
+  ending `.dt0`–`.dt3` in any case. `readDtedFile` names the destination
+  from the first 24 characters (the User Header Label): the longitude's
+  hemisphere and degrees for the directory, the latitude's for the file,
+  and the name's own extension lower-cased (`w123/n37.dt1`). As 5.5, it
+  always moves the file, whatever the copy flag says; a file already in
+  its place returns true unsorted. 5.5 throws when the file can't be
+  opened; here there is no destination.
+- `ImportDTEDZv1Resolver` (`.zip`) and `ImportDTEDZv2Resolver` (`.dpk`),
+  both "Zipped DTED directories", `Zipped DTED`, `application/zip`. They
+  match on an entry ending `.dt0`–`.dt3` whose own name starts with a
+  lower-case `n`, `s`, `w` or `e`, or else whose header `readDtedFile`
+  reads. Once one matches it is the only resolver (`filterFoundResolvers`),
+  and its sort is the begin-import listeners' alone: the archive stays
+  where it is, and no import listener (so no "Finished Import") hears of it.
+- No importer takes `DTED`, as in 5.5, whose only elevation importer is
+  tiled terrain's (G4.7); the receiver logs it.
+- 5.5's file browser lists `dpk` and `zip` but no `.dt*` extension, so a
+  single cell comes in by the import scan, not the Import Manager; macTAK
+  keeps that.
+
+**`DTEDZCallback`**: the registry gives it both zipped resolvers'
+begin-import and file-sorted listeners. It posts "Importing DTED", then
+writes each cell into `DTED/` under 5.5's name:
+
+- `w122n37.dt2` (e/w, then n/s at the fifth character) goes to
+  `w122/n37.dt2`;
+- a cell inside an `e`/`w` directory keeps the pair, lower-cased;
+- USGS's `n37_w122_1arc_v3.dt2` swaps the first two `_` parts;
+- anything else takes its header's name.
+
+Every tenth cell updates the notice ("Processing w122/n37.dt2"). An entry
+that can't be read or written is skipped. Only an archive that won't open
+is an error. The notice is replaced by "DTED Import Completed " (5.5's
+string, with its trailing space), with "with errors" after it on an error.
+As 5.5, its file-sorted path opens the notification's URI string as a
+path, so it would always end with errors; nothing calls it. macTAK's zip
+reader refuses zip64, so an archive over 4 GB doesn't open (an error),
+and a cell is capped at 1 GB inflated.
+
+**Gate:**
+
+- `dev/g4/test/dted.sh` (CI) uses G2's DTED level 1 cell (`make-dem.sh`:
+  550 m above sea level at 37.79N 122.45W):
+  - launch: the cell is in `DTED/` at start, and the height and the
+    terrain under three rays check out;
+  - live: the map settles without it, then the cell lands
+    (`RenderSmoke --add-dted`). The watcher reports it, and the terrain is
+    rebuilt over it;
+  - none: the height check must fail.
+- A/B for the live leg: with the dispatcher's `contentChanged` call
+  removed, the watcher still reports the cell and heights still answer,
+  but the terrain stays flat (rays at 0 m against 517.73 m ground) and the
+  leg fails. With the copy on the first frame instead, before the terrain
+  held any tiles, it passed either way, so the copy waits for the settle.
+- `DTEDResolverTests` (7): `readDtedFile`, the cell's move, the zipped
+  match and filter, the callback's names and notices, an archive that
+  won't open, the resolvers' places and names in `GetKernelSorters`, and
+  both through the import task. `ImportResolverTests` counts 16 sorters.
+
 ## Traps
 
 - **1 — one feature renderer deleted another's still-mapped buffers**

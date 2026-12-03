@@ -131,6 +131,8 @@ public final class WindowApp {
     private static PersistentRasterDataStore rasterStore;
     private static final java.util.List<com.atakmap.map.elevation.ElevationSource> elevationSources =
             new java.util.ArrayList<>();
+    /** G4.4a: the ATAK directory's DTED/, as 5.5's ElevationMapComponent serves it. */
+    private static AtakDted atakDted;
     private static EglRenderContext ctx;
     /** NativeEgl.init succeeded: teardown must destroy EGL even when it
      *  failed before the render context existed (G2.5 #7). */
@@ -724,6 +726,10 @@ public final class WindowApp {
                 }
                 elevationSources.add(ElevationSources.attach(e));
                 System.out.println(TAG + ": elevation " + e.getName() + " attached");
+            }
+            if (atakDir != null) {
+                atakDted = new AtakDted(new File(atakDir));
+                System.out.println(TAG + ": DTED in " + new File(atakDir, AtakDted.DIRECTORY));
             }
             globe = new Globe();
             view = new GLMapView(ctx, globe, 0, 0, w, h);
@@ -1475,6 +1481,10 @@ public final class WindowApp {
         // before the process exits, or C++ static teardown crashes (G2 trap #73)
         for (com.atakmap.map.elevation.ElevationSource e : elevationSources) ElevationSources.detach(e);
         elevationSources.clear();
+        if (atakDted != null) {
+            atakDted.close();
+            atakDted = null;
+        }
         if (store != null) {
             store.close();
             store = null;

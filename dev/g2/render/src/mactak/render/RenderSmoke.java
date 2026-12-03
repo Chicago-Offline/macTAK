@@ -126,6 +126,11 @@ public final class RenderSmoke {
       + "                details (G4.2c2: \"render-smoke: hit\" and \"render-smoke: html\"; repeatable)\n"
       + "  --metadata-entry FILE URL  print what a feature of FILE's Metadata tab gets for URL\n"
       + "                (G4.2c2, 5.5's shouldInterceptRequest; repeatable)\n"
+      + "  --expect-terrain  with --atak-dir, the terrain must be drawn under the rays, as\n"
+      + "                with --elevation (G4.4a: the ATAK directory's DTED/)\n"
+      + "  --add-dted FILE REL  with --atak-dir, copy FILE to DTED/REL once the map has settled,\n"
+      + "                as an import does; the run then waits (up to 40 s more) for the DTED\n"
+      + "                watcher to report it and the terrain (G4.4a; repeatable)\n"
       + "  --access-rows FILE TABLE  print whether the Access database FILE has a row in TABLE,\n"
       + "                as the DRW and LPT resolvers ask (G4.3, EngineBridge.msAccessHasRows;\n"
       + "                repeatable)\n"
@@ -208,6 +213,8 @@ public final class RenderSmoke {
         final java.util.List<String> hides = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> hiddenRuns = new java.util.ArrayList<>();
         String atakDir = null;
+        boolean expectTerrain = false;
+        final java.util.List<String[]> dtedAdds = new java.util.ArrayList<>();
         final java.util.List<String> overlayAdds = new java.util.ArrayList<>();
         final java.util.List<File> overlayRemoves = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> removedRuns = new java.util.ArrayList<>();
@@ -261,6 +268,8 @@ public final class RenderSmoke {
                     case "--hide": hides.add(args[++i]); break;
                     case "--expect-hidden-run": hiddenRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--atak-dir": atakDir = args[++i]; break;
+                    case "--expect-terrain": expectTerrain = true; break;
+                    case "--add-dted": dtedAdds.add(new String[] {args[++i], args[++i]}); break;
                     case "--add-overlay": overlayAdds.add(args[++i]); break;
                     case "--remove-overlay": overlayRemoves.add(new File(args[++i])); break;
                     case "--expect-removed-run": removedRuns.add(RunExpectation.parse(args[++i])); break;
@@ -410,6 +419,13 @@ public final class RenderSmoke {
             attached.add(ElevationSources.attach(e));
             System.out.println("render-smoke: elevation " + e.getName() + " attached");
         }
+        // G4.4a: the ATAK directory's DTED/, as the app serves it
+        if ((expectTerrain || !dtedAdds.isEmpty()) && atakDir == null) {
+            System.err.println("render-smoke: --expect-terrain and --add-dted need --atak-dir");
+            System.exit(2);
+        }
+        final AtakDted atakDted = atakDir == null ? null : new AtakDted(new File(atakDir));
+        final boolean terrainExpected = !attached.isEmpty() || expectTerrain;
         Globe globe = new Globe();
         GLMapView view = new GLMapView(ctx, globe, 0, 0, w, h);
         ctx.setGLMapView(view);
@@ -561,15 +577,24 @@ public final class RenderSmoke {
         // elevation is content too: the terrain renderer loads its tiles asynchronously
         // and so are markers: their icons load on the engine's loader threads
         final boolean hasOverlays = overlaysHeld || !overlayAdds.isEmpty() || !geoPackageImports.isEmpty();
-        boolean hasContent = !layers.isEmpty() || !basemaps.isEmpty() || !attached.isEmpty() || !markerSpecs.isEmpty()
+        boolean hasContent = !layers.isEmpty() || !basemaps.isEmpty() || terrainExpected || !markerSpecs.isEmpty()
                 || !lineSpecs.isEmpty() || !polylineSpecs.isEmpty() || hasOverlays;
         boolean overlaysAdded = true;
         long deadline = System.currentTimeMillis() + (hasContent ? settleMs : 0);
-        long cap = System.currentTimeMillis() + (hasContent ? Math.max(settleMs * 5, 15000) : 0);
+        // the DTED watcher scans every 10 s and stays quiet on its first scan
+        long cap = System.currentTimeMillis() + (hasContent ? Math.max(settleMs * 5, 15000) : 0)
+                + (dtedAdds.isEmpty() ? 0 : settleMs + 40000);
+        boolean dtedCopied = dtedAdds.isEmpty();
         boolean contentSeen = !hasContent;
         for (int i = 0; i < frames || System.currentTimeMillis() < deadline
                 || (!contentSeen && System.currentTimeMillis() < cap); i++) {
             ctx.pump();
+            // --add-dted: an import lands once the map has settled without it,
+            // so the terrain already holds flat tiles there
+            if (!dtedCopied && System.currentTimeMillis() >= deadline) {
+                for (String[] add : dtedAdds) copyDted(new File(add[0]), new File(new File(atakDir, AtakDted.DIRECTORY), add[1]));
+                dtedCopied = true;
+            }
             if (resizeW > 0 && rendered == 1) {       // mid-run resize (M3.1)
                 if (windowMode) {
                     // The host resizes its layer first, the way a user drag
@@ -639,7 +664,8 @@ public final class RenderSmoke {
                 if (rendered % 4 == 0)      // poll: has the async content landed?
                     contentSeen = NativeEgl.readPixels(px) && countNonClear(px, w, h)
                             >= ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty())
-                            && (attached.isEmpty() || ElevationChecks.terrainUnderRays(view, w, h));
+                            && (!terrainExpected || ElevationChecks.terrainUnderRays(view, w, h))
+                            && (dtedAdds.isEmpty() || atakDted.changes() > 0);
                 try { Thread.sleep(16); } catch (InterruptedException e) { break; }
             }
             if (windowMode) {
@@ -684,7 +710,10 @@ public final class RenderSmoke {
         boolean heightsHold = true;
         for (ElevationChecks.Height e : heights)
             heightsHold &= e.check();
-        final boolean terrainHolds = attached.isEmpty() || ElevationChecks.terrainDrawn(view, w, h);
+        final boolean terrainHolds = !terrainExpected || ElevationChecks.terrainDrawn(view, w, h);
+        final boolean dtedReported = dtedAdds.isEmpty() || atakDted.changes() > 0;
+        if (atakDted != null)
+            System.out.println("render-smoke: DTED watcher reported " + atakDted.changes() + " change(s)");
 
         // --hide: the items leave the map, then come back as they were
         boolean hideHolds = true;
@@ -765,6 +794,7 @@ public final class RenderSmoke {
         globe.dispose();
         // before exit, or C++ static teardown crashes (ElevationSources.detach, G2 trap #73)
         for (com.atakmap.map.elevation.ElevationSource e : attached) ElevationSources.detach(e);
+        if (atakDted != null) atakDted.close();
         if (store != null) store.close();
         if (overlays != null) overlays.dispose();
         if (geoPackages != null) geoPackages.dispose();
@@ -785,7 +815,7 @@ public final class RenderSmoke {
         final long required = ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty());
         boolean pass = readOk && glErrors == 0 && sentinel == 0 && resizeSeen
                 && content >= required && windowOk && expectationsHold && picksHold && heightsHold && terrainHolds
-                && hideHolds && overlaysAdded && removeHolds && overlayHideHolds && editHolds;
+                && dtedReported                && hideHolds && overlaysAdded && removeHolds && overlayHideHolds && editHolds;
         if (content < required)
             System.err.println("render-smoke: FAIL: " + ContentGate.failure(content, required, w, h, !basemaps.isEmpty()));
         if (!expectationsHold)
@@ -804,10 +834,24 @@ public final class RenderSmoke {
             System.err.println("render-smoke: FAIL: a click came back as the wrong place or marker (--expect-ground, --expect-marker)");
         if (!heightsHold)
             System.err.println("render-smoke: FAIL: a height at a known point is wrong (--expect-height)");
+        if (!dtedReported)
+            System.err.println("render-smoke: FAIL: the DTED watcher never reported the added cells (--add-dted)");
         if (!terrainHolds)
             System.err.println("render-smoke: FAIL: the terrain renderer did not draw the elevation (ray casts missed the terrain mesh)");
         System.out.println(pass ? "render-smoke: PASS" : "render-smoke: FAIL");
         System.exit(pass ? 0 : 1);
+    }
+
+    /** {@code --add-dted}: FILE copied to its place under DTED/, its directories made. */
+    private static void copyDted(File from, File to) {
+        try {
+            java.nio.file.Files.createDirectories(to.toPath().getParent());
+            java.nio.file.Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            System.out.println("render-smoke: DTED " + from.getName() + " added as " + to);
+        } catch (java.io.IOException e) {
+            System.err.println("render-smoke: can't add DTED " + from + ": " + e);
+            System.exit(2);
+        }
     }
 
     /** The store's files by name and type, for the log: "line.kml (kml)", or "nothing". */

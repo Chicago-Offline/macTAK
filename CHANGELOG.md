@@ -96,6 +96,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- DTED imports (G4.4a), as ATAK 5.5 takes it. A DTED cell (`.dt0`–`.dt3`)
+  is moved into the app's `DTED/` folder under the name its header gives
+  (`w123/n37.dt1`), and zipped DTED (`.zip`, `.dpk`) is unpacked there
+  under 5.5's names, with "Importing DTED" and "DTED Import Completed"
+  notices. The map now serves `DTED/` as 5.5 does: heights over a new cell
+  answer at once, and the terrain is rebuilt over it within about 10 s,
+  without a relaunch. As in 5.5, the Import Manager offers zipped DTED but
+  not single cells, and an imported cell is moved, not copied.
 - FalconView drawing (`.drw`) and local points (`.lpt`) files import
   (G4.3), as ATAK 5.5's `ImportDRWResolver` and `ImportLPTResolver` take
   them: an Access database whose `Main` or `Points` table has a row is

@@ -136,7 +136,7 @@ final class ImportResolverTests: XCTestCase {
         let at = try XCTUnwrap(sorters.firstIndex { $0 === extra })
         XCTAssertTrue(sorters[at - 1] is ImportSHPZResolver, "after the built-in ones up to the TXT resolvers")
         XCTAssertTrue(sorters[at + 1] is ImportKMZResolver, "before the yet-to-be-ported ones, KMZ among them")
-        XCTAssertEqual(sorters.count, 13)
+        XCTAssertEqual(sorters.count, 16)
         // the ported built-ins keep 5.5's relative order
         let names = sorters.compactMap { $0 is PlainResolver ? nil : String(describing: type(of: $0)) }
         var cursor = ImportResolvers.kernelOrder.startIndex

@@ -1,4 +1,4 @@
-.PHONY: help hooks deps check-deps check-runtime test-app-bundle kernel-jars build build-angle angle angle-from-source check-angle-patches gdal-java test-gdal-projection gen-gles-shim check-gen-gles-shim check-transplants check-ots-profiles test test-kernel test-cot-golden test-coord-golden test-rab-golden test-symbol-golden test-jni test-roundtrip test-tls test-gdal-network test-commo-https test-mp-server test-quic test-render test-render-resize build-window-host test-render-window smoke-window test-shell exit-run g3-exit-servers g3-exit app test-app test-app-comms lint docs-site clean
+.PHONY: help hooks deps check-deps check-runtime test-app-bundle kernel-jars build build-angle angle angle-from-source check-angle-patches gdal-java test-gdal-projection gen-gles-shim check-gen-gles-shim check-transplants check-ots-profiles test test-kernel test-cot-golden test-coord-golden test-rab-golden test-symbol-golden test-jni test-roundtrip test-tls test-tls-floor test-gdal-network test-commo-https test-mp-server test-quic test-render test-render-resize build-window-host test-render-window smoke-window test-shell exit-run g3-exit-servers g3-exit app test-app test-app-comms lint docs-site clean
 
 # The android.opengl.GLES20/30 runtime is GENERATED (dev/g2/gen-gles-shim.py):
 # two Java classes, the JNI bodies and the stub-mode libGLESv2. Edit the
@@ -37,6 +37,7 @@ help:
 	@echo "  test-jni       - G1.9 JNI guard/behavior unit canary on a real desktop JVM: guards mode (class-init bailouts, clean JNI_ERR) + kernel mode (Java-backed IOProviderFactory on real files) + noslf4j + missing-member (a failed class init leaves a clean JNIEnv) (dev/g1/jni-tests/run.sh; skips without a JDK)"
 	@echo "  test-roundtrip - run headless round-trip tests (dev/g1/headless/run.sh)"
 	@echo "  test-tls       - TLS server-purpose canary: commo accepts server certs, refuses a same-CA client-only impostor (G1.14)"
+	@echo "  test-tls-floor - crypto floor canary: TLS 1.1 refused, every TLS 1.3 group reached, hybrid post-quantum included (G1.34, ADR 0001)"
 	@echo "  test-gdal-network - layer files can't make GDAL reach the network: hostile VRT/GML/GeoJSON vs a loopback listener (G1.14 finding 10, issue 167)"
 	@echo "  test-commo-https - commo's https path (enrollment) verifies the CA it is given, refuses another CA and a wrong host name, doesn't crash"
 	@echo "  test-mp-server - commo's mission-package web server (libmicrohttpd without HTTPS) answers on its plain port and through its OpenSSL HTTPS proxy"
@@ -152,6 +153,11 @@ test-roundtrip:
 
 test-tls:
 	@bash dev/g1/headless/test/tls-purpose.sh
+
+# G1.34, ADR 0001 (#315): commo's TLS floor (patches/commo/0011). Needs
+# Homebrew's openssl@3 for s_server: LibreSSL has no ML-KEM.
+test-tls-floor:
+	@bash dev/g1/headless/test/tls-floor.sh
 
 # G1.14 finding 10 (issue 147): opening a layer file must not make GDAL reach
 # the network. Stock ogrinfo fetches from a hostile VRT and GML (the

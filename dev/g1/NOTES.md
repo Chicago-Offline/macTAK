@@ -2876,3 +2876,102 @@ With the change, these pass on the dev Mac: the deps build, the ANGLE
 engine build with its canaries, `build-commo.sh`, `make gdal-java`,
 `make check-deps`, `make test-app-bundle` (with the manifest check),
 `make check-runtime`, `layer.sh` and `make test-render`.
+
+## G1.34 — crypto floor a: one TLS floor for every commo TLS context (2026-12-03, branch `g1/crypto-floor-tls`, issue 315)
+
+The first item of ADR 0001 (`docs/adr/0001-crypto-floor.md`, umbrella
+issue 314): an explicit TLS 1.2 minimum (A1) and pinned TLS 1.3 groups
+with the hybrid post-quantum group first (A3). Patch
+`patches/commo/0011-crypto-floor-tls.patch`.
+
+**What 5.5's commo did.** No context set its groups, so all of them took
+OpenSSL 3.5's default list. Only the HTTPS proxy set a minimum version
+(TLS 1.2); the rest relied on OpenSSL's default security level, which
+already refuses TLS 1.1. Reading the contexts also corrected the plan: the
+streaming connection to a server sets no cipher list (OpenSSL's
+`DEFAULT`), and 5.5's `DEFAULT:!ECDH` is set only in
+`configSSLForConnection`, which serves that server's mission-package
+transfers over curl. Both lists are item A2's (#316).
+
+**The change.** `InternalUtils::applyTlsFloor(SSL_CTX *)` raises the
+minimum to TLS 1.2, never lowering a higher one, and sets the groups
+`*X25519MLKEM768:*X25519:secp256r1:secp384r1:SecP384r1MLKEM1024:ffdhe3072:ffdhe2048`.
+Two key shares go out, the hybrid and X25519 (ATAK 5.5's quictls and Java
+TAK Servers have no ML-KEM). Every other group is reached with a
+HelloRetryRequest, which keeps the ClientHello smaller than a third share
+would. FFDHE stays reachable, as in OpenSSL's default. Every TLS context
+commo makes goes through it:
+
+- the streaming client context (`streamingsocketmanagement.cpp`): no
+  floor, no SSL, with the existing "Cannot create SSL Context!" error;
+- curl's context for a server's mission-package transfers
+  (`configSSLForConnection`);
+- curl's simple file IO and URL requests (enrollment), whose
+  `sslCtxSetup` returns `CURLE_SSL_CONNECT_ERROR` if the floor fails;
+- QUIC, client and server: `configureTls13Only` (patch 0003) applies the
+  floor's groups, then raises the minimum to its TLS 1.3 pin;
+- the HTTPS proxy, a server: the floor replaces its TLS 1.2 minimum.
+
+On the wire this changes one thing for today's peers: a server that offers
+only SecP384r1MLKEM1024 is now reachable.
+
+### Traps
+
+- **`openssl s_server` in the background exits at once** unless it runs
+  with `-www`. Without it, it reads stdin, sees EOF, and shuts down
+  ("DONE", "shutting down SSL") before the client's handshake: every probe
+  looked like a refused group. `tls-floor.sh` runs every leg with `-www`,
+  and its header says why.
+- **`openssl s_client -brief` names the group only for the hybrid
+  groups** ("Negotiated TLS1.3 group: X25519MLKEM768"); for X25519, P-256,
+  P-384 and FFDHE it prints "Peer Temp Key" instead, so a probe that greps
+  for the group line misreads a classical success as a failure. The canary
+  doesn't parse the group: each leg's server offers a single group, so a
+  connection (`headless: iface-up`) proves which one was negotiated.
+
+### The guards
+
+`make test-tls-floor` (new, `headless/test/tls-floor.sh`, CI's CoT
+round-trip job): eight legs, each an atak-headless SSL client against
+openssl@3's `s_server` limited to one protocol version or one group.
+
+| Leg | Before 0011 | With 0011 |
+|---|---|---|
+| TLS 1.1-only server | refused ("tlsv1 alert protocol version") | refused |
+| TLS 1.2, ECDHE P-256 | connects | connects |
+| TLS 1.3, X25519MLKEM768 | connects | connects |
+| TLS 1.3, SecP384r1MLKEM1024 | **FAIL**: "ssl/tls alert handshake failure" | connects |
+| TLS 1.3, X25519 | connects | connects |
+| TLS 1.3, P-256 | connects | connects |
+| TLS 1.3, P-384 | connects | connects |
+| TLS 1.3, ffdhe2048 | connects | connects |
+
+The run with 0011:
+
+```text
+[tls-floor] ok   tls11-only: refuse
+    commo[ERROR] Error making SSL connection: error:0A00042E:SSL routines::tlsv1 alert protocol version
+[tls-floor] ok   tls12-ecdhe: accept
+[tls-floor] ok   x25519mlkem768: accept
+[tls-floor] ok   secp384r1mlkem1024: accept
+[tls-floor] ok   x25519: accept
+[tls-floor] ok   p256: accept
+[tls-floor] ok   p384: accept
+[tls-floor] ok   ffdhe2048: accept
+[tls-floor] PASS: TLS 1.1 refused; every TLS 1.3 group reached, hybrid post-quantum included
+```
+
+`build-commo.sh` applies the patch and passes its four canaries ("G1.2
+comms stack OK"). With the change, these pass on the dev Mac:
+
+```text
+[tls-test] PASS: server certs accepted, client-only impostors refused (OpenTAKServer profiles included)
+[quic-test] PASS: commo streams over QUIC, refuses a clientAuth-only server certificate, names a failed handshake's cause, and delivers peer to peer over QUIC
+[commo-https] PASS: commo's https path verifies the CA it is given; refuses another CA, a wrong host name and a client-only certificate; doesn't crash
+[mp-server] PASS: commo's mission-package web server answers on its plain port and through its HTTPS proxy
+[g1-roundtrip] PASS — both ifaces up, B's presence+marker relayed to A, A's presence relayed to B, both persisted in the tracks DBs
+Executed 433 tests, with 1 test skipped and 0 failures (0 unexpected) in 226.850 (226.903) seconds
+```
+
+The last line is `make test-app`: the app's mutual TLS, QUIC and enrollment
+legs on the patched commo.

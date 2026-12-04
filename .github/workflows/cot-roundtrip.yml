@@ -109,6 +109,14 @@ jobs:
         # one cert to an atak-headless SSL client (ports 18089-18091).
         run: bash dev/g1/headless/test/tls-purpose.sh
 
+      - name: TLS floor canary (make test-tls-floor)
+        # G1.34, ADR 0001 (#315), patches/commo/0011: commo refuses a
+        # TLS 1.1-only server and reaches a TLS 1.3 server offering any
+        # single group: X25519MLKEM768, SecP384r1MLKEM1024, X25519, P-256,
+        # P-384, ffdhe2048; TLS 1.2 with ECDHE still connects. Each leg is
+        # openssl@3's s_server (ports 18189-18196).
+        run: make test-tls-floor
+
       - name: Start hermetic CoT server (fake-cot-server.py, port 8087)
         run: |
           nohup python3 dev/g1/headless/fake-cot-server.py 8087 > /tmp/cot-server.log 2>&1 < /dev/null &

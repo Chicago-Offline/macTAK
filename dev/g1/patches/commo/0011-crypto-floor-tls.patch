@@ -1,0 +1,134 @@
+diff --git a/core/impl/httpsproxy.cpp b/core/impl/httpsproxy.cpp
+--- a/core/impl/httpsproxy.cpp
++++ b/core/impl/httpsproxy.cpp
+@@ -387,7 +387,9 @@ HttpsProxy::IOThreadContext::IOThreadContext(CommoLogger *logger) :
+         InternalUtils::logprintf(logger, CommoLogger::LEVEL_ERROR,
+             "Cannot create SSL Context! Https proxy will not be available (details: %s)",
+             ebuf);
+-    } else if (!SSL_CTX_set_min_proto_version(sslCtx, TLS1_2_VERSION)) {
++    } else if (!InternalUtils::applyTlsFloor(sslCtx)) {
++        // macTAK crypto floor (ADR 0001, #315), in place of 5.5's TLS 1.2
++        // minimum alone
+         InternalUtils::logprintf(logger, CommoLogger::LEVEL_ERROR,
+             "Cannot configure SSL Context security settings! Https proxy will not be available");
+         SSL_CTX_free(sslCtx);
+diff --git a/core/impl/internalutils.cpp b/core/impl/internalutils.cpp
+--- a/core/impl/internalutils.cpp
++++ b/core/impl/internalutils.cpp
+@@ -245,6 +245,29 @@ bool InternalUtils::urlReplaceHost(std::string *url, const char *newHost)
+     return true;
+ }
+ 
++// macTAK crypto floor (ADR 0001, #315). Two key shares, the hybrid
++// post-quantum X25519MLKEM768 and classical X25519 (ATAK 5.5's quictls and
++// Java TAK Servers have no ML-KEM); every other group is offered without a
++// share and reached with a HelloRetryRequest, which keeps the ClientHello
++// small. SecP384r1MLKEM1024 is the strongest hybrid, for servers that pick
++// it. FFDHE stays reachable, as in OpenSSL's own default list. For TLS 1.2
++// the elliptic curves here are its ECDHE curves; the ML-KEM groups don't
++// apply to it.
++#define MACTAK_TLS_GROUPS "*X25519MLKEM768:*X25519:secp256r1:secp384r1:" \
++                          "SecP384r1MLKEM1024:ffdhe3072:ffdhe2048"
++
++bool InternalUtils::applyTlsFloor(SSL_CTX *ctx)
++{
++    if (!ctx)
++        return false;
++    // 0 means "the lowest the library supports"
++    int minVersion = SSL_CTX_get_min_proto_version(ctx);
++    if ((minVersion == 0 || minVersion < TLS1_2_VERSION) &&
++            SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1)
++        return false;
++    return SSL_CTX_set1_groups_list(ctx, MACTAK_TLS_GROUPS) == 1;
++}
++
+ bool InternalUtils::urlReplacePort(std::string *url, int port)
+ {
+     // Find ://
+diff --git a/core/impl/internalutils.h b/core/impl/internalutils.h
+--- a/core/impl/internalutils.h
++++ b/core/impl/internalutils.h
+@@ -180,6 +180,12 @@ public:
+     // true if replacement succeeds, else false
+     static bool urlReplacePort(std::string *url, int port);
+ 
++    // macTAK crypto floor (ADR 0001, #315): every TLS context commo makes,
++    // its own and curl's, goes through here. Raises the minimum version to
++    // TLS 1.2, never lowering a higher one (QUIC's TLS 1.3), and sets the
++    // groups (MACTAK_TLS_GROUPS). false if OpenSSL refuses either.
++    static bool applyTlsFloor(SSL_CTX *ctx);
++
+     static bool computeSha256Hash(std::string *hashOut, const char *filename, std::shared_ptr<FileIOProvider>& provider);
+ 
+     // Reads certData and populates *cert, *privKey, and ca with 
+diff --git a/core/impl/quicconnection.cpp b/core/impl/quicconnection.cpp
+--- a/core/impl/quicconnection.cpp
++++ b/core/impl/quicconnection.cpp
+@@ -20,7 +20,10 @@ using namespace atakmap::commoncommo::impl;
+ namespace {
+     bool configureTls13Only(SSL_CTX *sslCtx)
+     {
+-        return SSL_CTX_set_min_proto_version(sslCtx, TLS1_3_VERSION) == 1 &&
++        // macTAK crypto floor (ADR 0001, #315): the floor's groups; its
++        // TLS 1.2 minimum is then raised to the pin below
++        return InternalUtils::applyTlsFloor(sslCtx) &&
++               SSL_CTX_set_min_proto_version(sslCtx, TLS1_3_VERSION) == 1 &&
+                SSL_CTX_set_max_proto_version(sslCtx, TLS1_3_VERSION) == 1;
+     }
+ 
+diff --git a/core/impl/simplefileiomanager.cpp b/core/impl/simplefileiomanager.cpp
+--- a/core/impl/simplefileiomanager.cpp
++++ b/core/impl/simplefileiomanager.cpp
+@@ -825,6 +825,10 @@ CURLcode SimpleFileIOManager::IOContext::sslCtxSetup(CURL *curl, void *vsslctx)
+ {
+     SSL_CTX *sslCtx = (SSL_CTX *)vsslctx;
+ 
++    // macTAK crypto floor (ADR 0001, #315)
++    if (!InternalUtils::applyTlsFloor(sslCtx))
++        return CURLE_SSL_CONNECT_ERROR;
++
+     if (caCerts) {
+         X509_STORE *store = X509_STORE_new();
+         if (!store)
+diff --git a/core/impl/streamingsocketmanagement.cpp b/core/impl/streamingsocketmanagement.cpp
+--- a/core/impl/streamingsocketmanagement.cpp
++++ b/core/impl/streamingsocketmanagement.cpp
+@@ -83,7 +83,12 @@ StreamingSocketManagement::StreamingSocketManagement(CommoLogger *logger,
+         // verification as we will do our own (internal verify cannot be made
+         // to work with in-memory certs)
+         SSL_CTX_set_verify(sslCtx, SSL_VERIFY_NONE, NULL);
+-    else {
++    // macTAK crypto floor (ADR 0001, #315): no floor, no SSL
++    if (sslCtx && !InternalUtils::applyTlsFloor(sslCtx)) {
++        SSL_CTX_free(sslCtx);
++        sslCtx = NULL;
++    }
++    if (!sslCtx) {
+         unsigned long errCode = ERR_get_error();
+         char ebuf[1024];
+         ERR_error_string_n(errCode, ebuf, 1024);
+@@ -413,6 +418,10 @@ void StreamingSocketManagement::configSSLForConnection(std::string streamingEndp
+         throw std::invalid_argument("Connection is not ssl based");
+     
+ 
++    // macTAK crypto floor (ADR 0001, #315): curl's context for this
++    // server's mission-package transfers
++    if (!InternalUtils::applyTlsFloor(sslCtx))
++        throw std::invalid_argument("couldn't apply the TLS floor");
+     SSL_CTX_use_certificate(sslCtx, sslConfig->cert);
+     SSL_CTX_use_PrivateKey(sslCtx, sslConfig->key);
+     // Disable ECDH ciphers as demo.atakserver.com fails when they are
+diff --git a/core/impl/urlrequestmanager.cpp b/core/impl/urlrequestmanager.cpp
+--- a/core/impl/urlrequestmanager.cpp
++++ b/core/impl/urlrequestmanager.cpp
+@@ -867,6 +867,10 @@ CURLcode URLRequestManager::IOContext::sslCtxSetup(CURL *curl, void *vsslctx)
+ {
+     SSL_CTX *sslCtx = (SSL_CTX *)vsslctx;
+ 
++    // macTAK crypto floor (ADR 0001, #315)
++    if (!InternalUtils::applyTlsFloor(sslCtx))
++        return CURLE_SSL_CONNECT_ERROR;
++
+     if (request->caCerts) {
+         X509_STORE *store = X509_STORE_new();
+         if (!store)

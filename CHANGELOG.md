@@ -357,6 +357,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   checked by #319. The mesh keeps 5.5's format, and post-quantum signatures
   wait for TAK Server and ATAK. `GLOSSARY.md` starts with the ADR's terms.
   No code yet.
+- Crypto floor a (ADR 0001, #315; G1.34): one TLS floor for every TLS
+  context commo makes (streaming, QUIC, the HTTPS proxy, and curl's
+  mission-package, file and enrollment requests), in
+  `patches/commo/0011-crypto-floor-tls.patch`. It sets an explicit TLS 1.2
+  minimum and pins the TLS 1.3 groups: the hybrid post-quantum
+  X25519MLKEM768 and X25519 as key shares, then P-256, P-384,
+  SecP384r1MLKEM1024 and FFDHE. ATAK 5.5 and Java TAK Servers, which have
+  no ML-KEM, keep negotiating X25519. `make test-tls-floor` (CI's CoT
+  round-trip job) refuses a TLS 1.1-only server and reaches a TLS 1.3
+  server offering any single group; its SecP384r1MLKEM1024 leg failed
+  before the patch. Traps in `dev/g1/NOTES.md` §G1.34.
 
 ## [0.4.0] - 2026-11-26 — G3: the core client, and G2's gate closed
 

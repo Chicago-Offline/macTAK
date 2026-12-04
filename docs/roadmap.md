@@ -167,7 +167,7 @@ G4 follows ATAK (owner, 2026-11-29): where 5.5 has a behaviour, G4 ports it rath
 
 ## G5 — First deployable core client (2–4 mo)
 
-Code-signing/notarization, Keychain-based cert provisioning (enrollment itself moved to G3.2 on 2026-11-13), auto-update, crash reporting (replace `libunwindstack-ndk`/`jnicrash` with macOS equivalent), GPL-3.0 source publication pipeline. **Exit:** notarized .app given to 5 external testers; 2-week field trial against FTS + TAK Server.
+Code-signing/notarization, Keychain-based cert provisioning (enrollment itself moved to G3.2 on 2026-11-13), auto-update, crash reporting (replace `libunwindstack-ndk`/`jnicrash` with macOS equivalent), GPL-3.0 source publication pipeline, 5.5's mesh encryption key (`networkMeshKey` → commo's `setCryptoKeys`; it has to be in place before the product ships, as the owner decided on 2026-12-03, #310). **Exit:** notarized .app given to 5 external testers; 2-week field trial against FTS + TAK Server.
 
 **G0–G5 total: ~12–18 months.**
 

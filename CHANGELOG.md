@@ -263,12 +263,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   every start-while-another-runs pair, each tool's click, a route's
   point as the ground, and the click with no tool running. Behaviour is
   unchanged.
+- 5.5's mesh encryption key (`networkMeshKey` → commo's `setCryptoKeys`)
+  is a G5 item in `docs/roadmap.md`, to be in place before the product
+  ships (owner, 2026-12-03; #310). Until then mesh traffic is sent in the
+  clear, and `docs/atak-feature-coverage.md`'s Mesh row says so (#311).
+- The gdal pin moves to 3.13.3_8 (`Brewfile.lock.json`, #313), Homebrew's
+  rebuild of the same 3.13.3. It had turned the supply-chain
+  workflow's freshness check red on every PR. Homebrew's GDAL is only the
+  network canaries' control and the fixture scripts' tool; both canaries
+  (`make test-gdal-network`, `dev/g2/render/test/gdal-network.sh`) pass
+  on it.
 
 ### Fixed
 
 - Unchecking a row under a checked list in the Overlay Manager's
   Multi-Select left the whole list checked, so Delete took all of it; the
   list now unchecks and its other rows stay checked, as in ATAK 5.5.
+- The engine's SQLite errors are now `android.database.sqlite.SQLiteException`
+  on the desktop, as on Android (#295). `DatabaseImpl` wraps every failed
+  native call in one, and the android-port transplant's copy threw
+  `RuntimeException("Stub!")` from its constructor, so the engine's
+  `catch (SQLiteException e)` and `catch (SQLException e)` blocks
+  (`DefaultIOProvider`'s corrupt-database recovery, `Databases`'
+  table-info skip, `GeoPackage`, the mosaic databases) never matched. Real
+  `SQLException` and `SQLiteException` stand-ins join the others under
+  `dev/g2/render/src/android/`. The engine constructs no other Android
+  exception class. A canary (`sqlite-exception.sh`, in `make test-render`
+  and CI's render job) drives a SQL error through `DatabaseImpl` and
+  failed before the fix.
 - Drag-resizing the app's window could stop the map ("the map stopped
   (code 1)"). Mid-drag, the window's layer can move on to its next size
   while the engine rebuilds its surface for the last one. The rebuilt
@@ -324,6 +346,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which 5.5 doesn't import, is no longer built or allowed (#156).
   `make test-gdal-network` checks that a hostile GML, plain and zipped,
   opens without a network request.
+- ADR 0001, macTAK's crypto floor (`docs/adr/0001-crypto-floor.md`, #314):
+  the owner's decision of 2026-12-03 to raise the floor above 5.5's commo
+  defaults while staying interoperable with ATAK 5.5 and current TAK
+  servers ("accept old, send new"). Tier A covers a TLS 1.2 minimum;
+  forward-secret AEAD-only TLS 1.2 suites with a per-server legacy TLS
+  compatibility switch; pinned TLS 1.3 groups with X25519MLKEM768 first;
+  PKCS#12 written with AES-256, PBKDF2 and SHA-256 while legacy files are
+  still read; and prompt OpenSSL security releases. It lands in #315–#318,
+  checked by #319. The mesh keeps 5.5's format, and post-quantum signatures
+  wait for TAK Server and ATAK. `GLOSSARY.md` starts with the ADR's terms.
+  No code yet.
 - Crypto floor a (ADR 0001, #315; G1.34): one TLS floor for every TLS
   context commo makes (streaming, QUIC, the HTTPS proxy, and curl's
   mission-package, file and enrollment requests), in

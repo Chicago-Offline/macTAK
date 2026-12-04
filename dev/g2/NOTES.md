@@ -210,6 +210,7 @@ bash dev/g2/render/run.sh --basemap FILE.mbtiles --layer FILE.geojson --out /tmp
 | `render/src/mactak/render/` | `EglRenderContext` (the `RenderContext`/`RenderSurface` over `NativeEgl`, counterpart of upstream's `JOGLRenderContext`), `RenderSmoke` (the canary). |
 | `render/src/com/atakmap/map/EngineLibrary.java` | macOS host bootstrap **shadowing** the engine jar's jre/JOGL one (see trap 4). |
 | `render/src/android/{graphics,opengl,os}/` | Runtime implementations of `PointF/Point/Rect/RectF`, `Matrix`, `Environment` — the android-port transplant's bodies are `Stub!` (trap 5). |
+| `render/src/android/database/` | `SQLException` and `sqlite/SQLiteException` as real exceptions: `DatabaseImpl` throws the latter around every failed native call, and the transplant's constructor threw `Stub!` instead (issue #295; §The engine's SQLite errors are real exceptions). |
 | `render/run.sh` | Compiles the above ahead of the engine jar on the classpath and runs the canary. |
 | `../g1/patches/glsl-es-version-on-angle.patch` | Engine emitted desktop `#version 330` on `__APPLE_OSX__`; ANGLE is real ES → `#version 300 es` (trap 2). |
 | `../g1/patches/terraintile-guard-missing-attribs.patch` | `GLTerrainTile` enabled attrib `-1` for shader variants without normals/nodata/ecef → `GL_INVALID_VALUE` every frame (trap 3). |
@@ -2350,3 +2351,60 @@ and the job already loads our own GDAL, built the same way, on macOS
 26.7. Only the build needs the macOS 27 SDK. CI's pair isn't
 byte-identical to the dev Mac's (Xcode 27.1 there, 27.2 here, and ad-hoc
 signatures); a reproducible build is for G5's signed bundle.
+
+## The engine's SQLite errors are real exceptions (2026-12-02, branch `fix/sqlite-exception-stub`, issue #295)
+
+Found building G4.2b: a GeoPackage whose table name needs quoting failed
+with `java.lang.RuntimeException: Stub!` out of
+`android.database.SQLException.<init>`. The engine's `DatabaseImpl` wraps
+every failed native call in `new SQLiteException().initCause(t)`, and on
+the desktop that class came from the android-port transplant, whose
+constructors throw `Stub!`. So the error the engine meant to throw never
+existed, and none of its `catch (SQLiteException e)` blocks matched:
+`DefaultIOProvider`'s corrupt-database recovery, `Databases`' table-info
+skip, `GeoPackage`, `ATAKMosaicDatabase3`, `SQLiteMosaicDatabase`,
+`TilesetLayerInfoSpi`, `DefaultDatabaseProvider`, `SpatialCalculator`.
+
+The fix is two more stand-ins beside the others: `render/src/android/
+database/SQLException.java` and `database/sqlite/SQLiteException.java`,
+unchecked exceptions with Android's three constructors and nothing else,
+compiled ahead of the kernel jars like `Uri` and `Base64`. The app bundle
+copies the same class directory, so the app gets them too.
+
+**Scope, read at the pin:** the engine constructs exactly one Android
+exception class, `SQLiteException` (18 sites: `DatabaseImpl` ×13,
+`SQLiteOpenHelper` ×2, `OpenHelperDatabase`, `SpatialCalculator` ×2),
+and catches `SQLiteException` and `SQLException`. `android.system.
+ErrnoException` is only caught (`VSIFileFileSystemHandler`), never thrown
+on the desktop. takkernel `shared` and `port` construct none. The
+transplant's other `SQLite*Exception` subclasses stay stubs: nothing on
+the desktop throws them.
+
+**Gate:** `render/test/sqlite-exception.sh` (`SqliteExceptionSelfTest`,
+in `make test-render` and CI's render job) opens a real `DatabaseImpl`
+and drives a SQL error through `query` and `execute`. Against the bug,
+with the two stand-ins removed:
+
+```text
+PASS: query of a missing table fails
+FAIL: DatabaseImpl.query throws SQLiteException (got java.lang.RuntimeException: Stub!)
+FAIL: DatabaseImpl.query keeps the native failure as its cause
+...
+FAIL: catch (SQLException e) catches DatabaseImpl's error
+sqlite-exception: FAIL (5)
+```
+
+With them:
+
+```text
+PASS: DatabaseImpl.query throws SQLiteException (got android.database.sqlite.SQLiteException)
+PASS: DatabaseImpl.query keeps the native failure as its cause
+PASS: DatabaseImpl.execute throws SQLiteException (got android.database.sqlite.SQLiteException)
+PASS: DatabaseImpl.execute keeps the native failure as its cause
+PASS: catch (SQLException e) catches DatabaseImpl's error
+sqlite-exception: PASS
+```
+
+The `[TAKEngineJNI]: ... SpatiaLiteDB::prepareStatement: Error (SQL logic
+error)` lines the engine logs beside each are the native failure the
+cause now carries.

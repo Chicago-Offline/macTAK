@@ -336,6 +336,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which 5.5 doesn't import, is no longer built or allowed (#156).
   `make test-gdal-network` checks that a hostile GML, plain and zipped,
   opens without a network request.
+- ADR 0001, macTAK's crypto floor (`docs/adr/0001-crypto-floor.md`, #314):
+  the owner's decision of 2026-12-03 to raise the floor above 5.5's commo
+  defaults while staying interoperable with ATAK 5.5 and current TAK
+  servers ("accept old, send new"). Tier A covers a TLS 1.2 minimum;
+  forward-secret AEAD-only TLS 1.2 suites with a per-server legacy TLS
+  compatibility switch; pinned TLS 1.3 groups with X25519MLKEM768 first;
+  PKCS#12 written with AES-256, PBKDF2 and SHA-256 while legacy files are
+  still read; and prompt OpenSSL security releases. It lands in #315–#318,
+  checked by #319. The mesh keeps 5.5's format, and post-quantum signatures
+  wait for TAK Server and ATAK. `GLOSSARY.md` starts with the ADR's terms.
+  No code yet.
 
 ## [0.4.0] - 2026-11-26 — G3: the core client, and G2's gate closed
 

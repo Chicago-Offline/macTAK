@@ -5,8 +5,9 @@
 // - the bar (HierarchyListReceiver): search over the titles, the two sorts
 //   (Alphabetical, Distance from you or else the map's centre), the
 //   filters (Show All, off keeping only what is on screen, kept in the
-//   `fov_filter` setting; Self-Authored), and Multi-Select, whose one action
-//   here is Delete (decided with the plan; Export waits for import/export);
+//   `fov_filter` setting; Self-Authored), and Multi-Select, which asks for
+//   its action first (multiselectPrompt): Edit Features (G4.2c3) or Delete
+//   (Export comes with G4.8);
 // - a row (HierarchyListAdapter.getView): its visibility (an eye: shown,
 //   partly shown for a list, hidden), its icon in its colour, its title
 //   ("[Untitled Item]" when empty, this device's callsign for its uid),
@@ -22,8 +23,12 @@
 //   Edit, Delete) under it, shows it and goes to it, unselected
 //   (RouteListItem.onClick);
 // - a right-click opens the item's actions, as its radial would on the map;
-// - Multi-Select checks rows (a list checks all of it), then Delete asks
-//   ("Are you sure?", 5.5's delete_items_confirmation) and deletes them.
+// - Multi-Select checks rows (a list checks all of it; unchecking a row
+//   under a checked list unchecks the list, keeping its other rows), then
+//   Delete asks ("Are you sure?", 5.5's delete_items_confirmation) and
+//   deletes them. Edit Features checks only the rows 5.5 would accept (File
+//   Overlays and the file overlays' lists, folders and features), and Edit
+//   opens the style editor on the highest checked.
 //
 // - File Overlays (G4.1c): a list per content source, a row per root folder
 //   of each imported file. A row's eye shows or hides it in the store, its
@@ -36,7 +41,8 @@
 //   store keeps one, and a click that goes to it as to an item (a point
 //   as a marker, a shape fitted) and selects it. Multi-Select deletes a
 //   feature from the store. A search finds features by name, through
-//   each source list's find.
+//   each source list's find. A folder row and a feature row have the edit
+//   button (G4.2c3), which opens the style editor.
 //
 // - Network Resources (G4.1d): a row per remote resource, its status dot
 //   (green when its file is here, else red), its type and sub-links, an eye
@@ -76,6 +82,14 @@ final class OverlayManagerModel: ObservableObject {
     }
     @Published var selfAuthored = false { didSet { refresh() } }
     @Published var multiSelect = false { didSet { if !multiSelect { checked = [] } } }
+    /// The Multi-Select action chosen (multiselectPrompt's tiles).
+    @Published private(set) var selectAction = SelectAction.delete
+    enum SelectAction {
+        /// HierarchyListUserDelete.
+        case delete
+        /// FeatureEditListUserSelect (G4.2c3).
+        case editFeatures
+    }
     /// The rows checked in Multi-Select, by node id.
     @Published var checked: Set<String> = []
     /// The lists open, by node id.
@@ -106,14 +120,21 @@ final class OverlayManagerModel: ObservableObject {
     let pointActions: PointActions
     let routeActions: RouteActions
     private let settings: UserDefaults
+    /// A feature row's click opens its details (G4.2c2).
+    private let featureInspector: FeatureInspector
+    /// A row's edit button and Edit Features open the style editor (G4.2c3).
+    private let featureEditor: FeatureEditor
     private let icon: (String) -> MarkerIcon?
     private var watches: [AnyCancellable] = []
     private var timer: Timer?
     private var refreshPending = false
 
     init(connections: ServerConnections, host: EngineHost, units: UnitPreferences, settings: UserDefaults,
-         pointActions: PointActions, routeActions: RouteActions, icon: @escaping (String) -> MarkerIcon?) {
+         pointActions: PointActions, routeActions: RouteActions, featureInspector: FeatureInspector,
+         featureEditor: FeatureEditor, icon: @escaping (String) -> MarkerIcon?) {
         self.connections = connections
+        self.featureInspector = featureInspector
+        self.featureEditor = featureEditor
         overlays = connections.overlays
         self.host = host
         self.units = units
@@ -320,6 +341,8 @@ final class OverlayManagerModel: ObservableObject {
         selected = node.uid
         goTo(feature)
         if overlays.hasVisibility(node), !overlays.isVisible(node) { overlays.setVisible(node, true) }
+        // what the feature's radial and details open here (G4.2c2)
+        featureInspector.inspect(row: feature)
     }
 
     /// FeatureHierarchyListItem.goTo (MapTouchController.goTo on its map
@@ -410,6 +433,49 @@ final class OverlayManagerModel: ObservableObject {
 
     // MARK: - multi-select
 
+    /// A Multi-Select action chosen: its check boxes show.
+    func beginMultiSelect(_ action: SelectAction) {
+        selectAction = action
+        multiSelect = true
+    }
+
+    /// Whether a row takes a check box in Multi-Select: every row to
+    /// delete; to edit, what FeatureEditListUserSelect.accept takes (File
+    /// Overlays, and what has the FeatureEdit action: a source list, a
+    /// folder row and a feature of the file overlays' store, which edits
+    /// styles; a GeoPackage's store doesn't).
+    func isCheckable(_ node: OverlayTree.Node) -> Bool {
+        switch selectAction {
+        case .delete: return true
+        case .editFeatures: return FeatureEditor.accepts(node)
+        }
+    }
+
+    /// What Edit Features would edit (FeatureEditor.targets).
+    var editTargets: [FeatureEditTarget] { FeatureEditor.targets(in: rows, checked: checked) }
+
+    /// Edit Features' Edit: the select handler clears (CLEAR_HIERARCHY),
+    /// then the editor opens on what was checked.
+    func editChecked() {
+        let targets = editTargets
+        multiSelect = false
+        featureEditor.edit(selection: targets)
+    }
+
+    /// A folder row's or a feature row's edit button: shown where the store
+    /// edits styles (and a folder's list isn't MVT's).
+    func hasEditButton(_ node: OverlayTree.Node) -> Bool { FeatureEditor.hasEditButton(node) }
+
+    /// The edit button: FeatureSetHierarchyListItem's (its feature sets,
+    /// up to 500 features) or FeatureHierarchyListItem's (the feature).
+    func editStyle(_ node: OverlayTree.Node) {
+        if let row = node.file {
+            featureEditor.edit(row: row, title: row.title)
+        } else if let f = node.feature {
+            featureEditor.edit(feature: f.fid, title: f.name)
+        }
+    }
+
     /// A row's check: a list is checked when all of it is.
     func checkState(_ node: OverlayTree.Node) -> OverlayManager.Visibility {
         if checked.contains(node.id) { return .visible }
@@ -422,6 +488,19 @@ final class OverlayManagerModel: ObservableObject {
     func toggleChecked(_ node: OverlayTree.Node) {
         let on = checkState(node) != .visible
         setChecked(node, on)
+        // unchecked under a checked list: the list isn't checked whole any
+        // more, its other rows stay checked (HierarchyListAdapter's
+        // selectAllExclude)
+        if !on { for id in ancestors(of: node.id, in: rows) ?? [] { checked.remove(id) } }
+    }
+
+    /// The ids of the lists above the row `id`, from the top; nil when it isn't there.
+    private func ancestors(of id: String, in nodes: [OverlayTree.Node]) -> [String]? {
+        for n in nodes {
+            if n.id == id { return [] }
+            if let below = ancestors(of: id, in: n.children ?? []) { return [n.id] + below }
+        }
+        return nil
     }
 
     private func setChecked(_ node: OverlayTree.Node, _ on: Bool) {
@@ -491,15 +570,16 @@ enum AndroidColor {
 }
 
 /// An icon as 5.5 names it: an asset the engine reads, a base64:// image,
-/// or an Android drawable, which macTAK doesn't ship: an SF Symbol stands
-/// for it. Tinted by multiplying, as 5.5's PorterDuff.MULTIPLY.
+/// or an Android drawable: the bitmap when macTAK ships it (the style
+/// editor's, G4.2c3), else an SF Symbol stands for the ones macTAK's lists
+/// use, and anything else shows nothing (a selector, which 5.5's
+/// getUriBitmap can't decode). Tinted by multiplying, as 5.5's
+/// PorterDuff.MULTIPLY.
 struct OverlayIconView: View {
     let uri: String
     let color: UInt32?
     /// Watched: an asset can be read once the map runs.
     @ObservedObject var host: EngineHost
-    /// Watched: an icon over the web arrives later.
-    @ObservedObject private var icons = IconCache.shared
 
     /// The drawables 5.5 uses here, and the symbols that stand for them.
     static let drawableSymbols = [
@@ -511,17 +591,21 @@ struct OverlayIconView: View {
 
     var body: some View {
         Group {
-            if uri.hasPrefix(OverlayTree.drawablePrefix) {
-                let name = String(uri.dropFirst(OverlayTree.drawablePrefix.count))
-                Image(systemName: Self.drawableSymbols[name] ?? "questionmark.square.dashed")
-                    .foregroundStyle(tint ?? .primary)
-            } else if let image = icons.image(uri, host: host) {
+            if let image = IconCache.shared.image(uri, host: host) {
                 Image(nsImage: image).resizable().interpolation(.high).colorMultiply(tint ?? .white)
+            } else if let symbol = Self.symbol(uri) {
+                Image(systemName: symbol).foregroundStyle(tint ?? .primary)
             } else {
                 Color.clear
             }
         }
         .frame(width: 20, height: 20)
+    }
+
+    /// The symbol standing for a drawable macTAK's lists use, or nil.
+    static func symbol(_ uri: String) -> String? {
+        guard uri.hasPrefix(OverlayTree.drawablePrefix) else { return nil }
+        return drawableSymbols[String(uri.dropFirst(OverlayTree.drawablePrefix.count))]
     }
 
     private var tint: Color? {
@@ -531,15 +615,12 @@ struct OverlayIconView: View {
     }
 }
 
-/// Icons read once.
+/// Icons read once; an icon over the web is asked for on each draw, as
+/// 5.5's setIcon does on each bind.
 @MainActor
-final class IconCache: ObservableObject {
+final class IconCache {
     static let shared = IconCache()
     private var images: [String: NSImage?] = [:]
-    /// Icons over the web still loading.
-    private var loading: Set<String> = []
-    /// Bumped as one of them arrives, for the rows to ask again.
-    @Published private(set) var arrivals = 0
 
     func image(_ uri: String, host: EngineHost) -> NSImage? {
         if let known = images[uri] { return known }
@@ -547,19 +628,20 @@ final class IconCache: ObservableObject {
         if uri.hasPrefix("asset://") {
             bytes = host.asset(String(uri.dropFirst("asset://".count)))
             if bytes == nil, host.state != .running { return nil }   // not cached: ask again once the map runs
+        } else if uri.hasPrefix(OverlayTree.drawablePrefix) {
+            // getUriBitmap's resource case: a bitmap drawable macTAK ships (G4.2c3)
+            bytes = host.drawable(String(uri.dropFirst(OverlayTree.drawablePrefix.count)))
+            if bytes == nil, host.state != .running { return nil }   // not cached: ask again once the map runs
         } else if uri.hasPrefix("zip:") {
             // getUriBitmap's zip scheme, through the bitmap loader (a KMZ's own icons)
             bytes = host.zipEntry(uri)
             if bytes == nil, host.state != .running { return nil }   // not cached: ask again once the map runs
         } else if uri.hasPrefix("http://") || uri.hasPrefix("https://") {
-            // setIcon's http case: through the map's bitmap loader, in the
-            // background, tried once; nothing shows while it loads
-            guard host.state == .running else { return nil }   // ask again once the map runs
-            bytes = host.remoteIcon(uri)
-            if bytes?.isEmpty == true {
-                awaitArrival(uri, host: host)
-                return nil
-            }
+            // setIcon's http case: kept by status only, so asked again on
+            // each draw (a loaded icon reloads through the bitmap loader);
+            // nothing shows while it loads, and its row isn't redrawn when
+            // it arrives (5.5 has nothing that reacts to ICON_LOADING)
+            return host.remoteIcon(uri).flatMap { $0.isEmpty ? nil : NSImage(data: Data($0)) }
         } else if uri.hasPrefix("/") || uri.hasPrefix("file:") {
             // getUriBitmap's last resort: a file
             let path = uri.hasPrefix("file:") ? URL(string: uri)?.path : uri
@@ -573,19 +655,6 @@ final class IconCache: ObservableObject {
         let image = bytes.flatMap { NSImage(data: Data($0)) }
         images[uri] = image
         return image
-    }
-
-    /// Asks after `uri` until it is no longer loading, then has the rows ask
-    /// again.
-    private func awaitArrival(_ uri: String, host: EngineHost) {
-        guard loading.insert(uri).inserted else { return }
-        Task { @MainActor in
-            while host.remoteIcon(uri)?.isEmpty == true {
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-            loading.remove(uri)
-            arrivals += 1
-        }
     }
 }
 
@@ -607,15 +676,33 @@ struct OverlayManagerSection: View {
                 Text("Overlay Manager")
                 Spacer()
                 if model.multiSelect {
-                    Button("Delete") { model.confirmingDelete = true }
-                        .buttonStyle(.borderless)
-                        .disabled(model.checkedItems.isEmpty)
+                    switch model.selectAction {
+                    case .delete:
+                        Button("Delete") { model.confirmingDelete = true }
+                            .buttonStyle(.borderless)
+                            .disabled(model.checkedItems.isEmpty)
+                    case .editFeatures:
+                        // ButtonMode.VISIBLE_WHEN_SELECTED
+                        if !model.editTargets.isEmpty {
+                            Button("Edit") { model.editChecked() }
+                                .buttonStyle(.borderless)
+                        }
+                    }
                     Button("Cancel") { model.multiSelect = false }
                         .buttonStyle(.borderless)
                 } else {
-                    Button { model.multiSelect = true } label: { Image(systemName: "checklist") }
-                        .buttonStyle(.borderless)
-                        .help("Multi-Select: check items to delete")
+                    // multiselectPrompt: "Choose Multi-Select Action" (Export comes with G4.8)
+                    Menu {
+                        Section("Choose Multi-Select Action") {
+                            Button("Edit Features") { model.beginMultiSelect(.editFeatures) }
+                            Button("Delete") { model.beginMultiSelect(.delete) }
+                        }
+                    } label: {
+                        Image(systemName: "checklist")
+                    }
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Multi-Select")
                 }
             }
         }
@@ -741,6 +828,11 @@ struct OverlayRow: View {
                     .buttonStyle(.borderless)
                     .help("Go to the file")
             }
+            if model.hasEditButton(node), !model.multiSelect {
+                Button { model.editStyle(node) } label: { Image(systemName: "pencil") }
+                    .buttonStyle(.borderless)
+                    .help("Edit")
+            }
             if node.remote != nil, !model.multiSelect {
                 ResourceButtons(node: node, model: model)
             }
@@ -760,11 +852,13 @@ struct OverlayRow: View {
     }
 
     @ViewBuilder private var leading: some View {
-        if model.multiSelect {
+        if model.multiSelect, model.isCheckable(node) {
             Button { model.toggleChecked(node) } label: {
                 Image(systemName: Self.checkSymbol(model.checkState(node)))
             }
             .buttonStyle(.borderless)
+        } else if model.multiSelect {
+            Spacer().frame(width: 16)
         } else if !model.hasVisibility(node) {
             Spacer().frame(width: 16)
         } else {

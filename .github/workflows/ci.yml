@@ -550,6 +550,29 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/feature-rows.sh dev/g2/build/feature-rows
 
+      - name: Find a feature under a click, with its details (dev/g4/test/feature-details.sh)
+        # G4.2c2's gate: a click on the map finds the feature under it in the
+        # file overlays' store or a GeoPackage's (5.5's deep hit test), with
+        # the title, feature set, file and Metadata HTML 5.5 builds for it;
+        # empty ground finds nothing
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/feature-details.sh dev/g2/build/feature-details
+
+      - name: Edit features' styles and keep them (dev/g4/test/feature-edit.sh)
+        # G4.2c3's gate: 5.5's style editor on a feature, a row and a list
+        # writes colour, thickness, opacity and icon to the file overlays'
+        # store, the map draws them, and a relaunch keeps them
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/feature-edit.sh dev/g2/build/feature-edit
+
+      - name: Draw FalconView DRW and LPT files (dev/g4/test/falconview.sh)
+        # G4.3's gate: 5.5's FalconViewFeatureDataSource parses a DRW (a red
+        # line, a blue-filled square) and an LPT (lpticons, 5.5's default
+        # icon) into the file overlays' store and they draw; the DRW and LPT
+        # resolvers' Access check answers yes and no without crashing
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/falconview.sh dev/g2/build/falconview
+
       - name: Render an offline MBTiles basemap under the vector layer
         # G2 M2.3: raster pipeline — synthetic graticule → gdalwarp/gdal_translate
         # (Homebrew gdal CLI) → MBTiles → PersistentRasterDataStore →
@@ -582,6 +605,14 @@ jobs:
         # misregistered elevation must fail (render/test/elevation.sh)
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g2/render/test/elevation.sh
+
+      - name: Serve the ATAK directory's DTED (dev/g4/test/dted.sh)
+        # G4.4a's gate: DTED/ is elevation as 5.5's ElevationMapComponent
+        # serves it: a cell there at launch, and one landing while the map
+        # runs (the DTED watcher's event rebuilds the terrain), answer the
+        # height and draw the terrain; with no cell the check fails
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/dted.sh dev/g2/build/dted
 
       - name: Imagery and elevation can't reach the network (issue 155)
         # hostile rasters (a /vsicurl VRT, a GeoTIFF with a VRT .ovr, a
@@ -652,6 +683,9 @@ jobs:
             dev/g2/build/ogr-families/
             dev/g2/build/geopackage/
             dev/g2/build/feature-rows/
+            dev/g2/build/feature-details/
+            dev/g2/build/falconview/
+            dev/g2/build/dted/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

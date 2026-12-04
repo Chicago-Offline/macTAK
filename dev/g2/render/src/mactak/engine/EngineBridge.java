@@ -113,22 +113,20 @@ public final class EngineBridge {
 
     /**
      * An http(s) icon's PNG bytes, as 5.5's {@code ATAKUtilities.setIcon}
-     * loads one for a list row (G4.2c1), without waiting: the bytes once
-     * loaded, an empty array while it loads (the first ask starts it), null
-     * when it can't be loaded (tried once a session).
+     * loads one for a list row (G4.2c1), {@link
+     * mactak.render.RemoteIcons#icon}: empty on the first ask, which starts
+     * the load; the bytes, loaded again, on each ask once loaded; null
+     * otherwise.
      */
     public static byte[] remoteIcon(String uri) { return WindowApp.remoteIcon(uri); }
-
-    /** The most of a zip entry {@link #zipEntry} reads. */
-    static final int ZIP_ENTRY_LIMIT = 4 << 20;
 
     /**
      * A zip entry's bytes, for a {@code zip://ARCHIVE!/ENTRY} icon URI (G4.2c1:
      * a KMZ's own icons in the Overlay Manager's feature rows), as 5.5's
      * {@code GLBitmapLoader.ZipBitmapLoaderSpi.openStream} reads one: the
-     * URI's path split at its '!', the entry after "!/". Null when it isn't
-     * such a URI, the archive or entry isn't there, or it is over
-     * {@link #ZIP_ENTRY_LIMIT}. Local files only: nothing is fetched.
+     * URI's path split at its '!', the entry after "!/", read whole. Null
+     * when it isn't such a URI, or the archive or entry isn't there. Local
+     * files only: nothing is fetched.
      */
     public static byte[] zipEntry(String uri) {
         if (uri == null || !uri.startsWith("zip:")) return null;
@@ -143,18 +141,59 @@ public final class EngineBridge {
         if (bang < 0 || path.length() < bang + 2) return null;
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(path.substring(0, bang))) {
             final java.util.zip.ZipEntry entry = zip.getEntry(path.substring(bang + 2));
-            if (entry == null || entry.getSize() > ZIP_ENTRY_LIMIT) return null;
+            if (entry == null) return null;
             try (java.io.InputStream in = zip.getInputStream(entry)) {
-                final byte[] bytes = in.readNBytes(ZIP_ENTRY_LIMIT + 1);
-                return bytes.length > ZIP_ENTRY_LIMIT ? null : bytes;
+                return in.readAllBytes();
             }
         } catch (java.io.IOException | RuntimeException e) {
             return null;
         }
     }
 
+    /** The Metadata tab's base URL (5.5's {@code loadDataWithBaseURL}). */
+    public static final String METADATA_BASE = "file:///android_asset/";
+
+    /**
+     * A request of a feature's Metadata tab (G4.2c2), as 5.5's
+     * {@code FeaturesDetailsDropdownReceiver.shouldInterceptRequest}
+     * answers one: under {@link #METADATA_BASE}, the entry of that path in
+     * the feature's file read as a zip ({@code ZipVirtualFile}), its file
+     * name sanitized first. Null, as 5.5 returns, when the request isn't
+     * under the base, the feature has no file, or the file or entry can't be
+     * read: the web view then loads the URL itself, the app's own asset.
+     */
+    public static byte[] metadataEntry(String file, String url) {
+        if (url == null || !url.startsWith(METADATA_BASE) || file == null) return null;
+        final String fName = com.atakmap.coremap.filesystem.FileSystemUtils.sanitizeWithSpacesAndSlashes(file);
+        final String entry = url.replaceAll(METADATA_BASE, "");
+        try (java.io.InputStream in = new com.atakmap.io.ZipVirtualFile(fName, entry).openStream()) {
+            return in.readAllBytes();
+        } catch (Exception e) {   // 5.5: "general exception occurred"
+            return null;
+        }
+    }
+
     /** The marker within {@code radius} pixels of a pixel (upper-left origin), or null. */
     public static String markerAt(float x, float y, float radius) { return WindowApp.markerAt(x, y, radius); }
+
+    /**
+     * The feature under a surface pixel (G4.2c2: a click on the map, as
+     * 5.5's FeatureDataStoreDeepMapItemQuery hit-tests it): "geopackage" and
+     * its file's path, or "overlays" and "", then the feature's row and its
+     * details (title, HTML, remarks, feature set, source file, editable);
+     * null for none.
+     */
+    public static String[] featureAt(float x, float y) { return WindowApp.featureAt(x, y); }
+
+    /** A feature's label on the map, by its store and id (G4.2c2, 5.5's label toggle). */
+    public static void setFeatureLabelVisible(String geoPackage, long fid, boolean visible) {
+        WindowApp.setFeatureLabelVisible(geoPackage, fid, visible);
+    }
+
+    /** A feature's details by its store ("" for the file overlays', else the GeoPackage's path) and id. */
+    public static String[] featureDetails(String geoPackage, long fid) {
+        return WindowApp.featureDetails(geoPackage, fid);
+    }
 
     /**
      * Parse a file into the file overlays' store, or refresh it (G4.1a): 5.5's
@@ -216,6 +255,24 @@ public final class EngineBridge {
 
     /** A feature row's delete in the file overlays' store (G4.2c). */
     public static void deleteOverlayFeature(long fid) { WindowApp.deleteOverlayFeature(fid); }
+
+    /**
+     * Opens a style editor on the file overlays' store (G4.2c3): the
+     * {@code spec} items as {@code OverlayStore.editRequests} reads them;
+     * its id and state, or empty when it can't open. Main thread.
+     */
+    public static String[] featureEditOpen(String[] spec) { return WindowApp.featureEditOpen(spec); }
+
+    /** A change in style editor {@code id} (G4.2c3); its state after, empty once closed. */
+    public static String[] featureEditChange(int id, String what, String value) {
+        return WindowApp.featureEditChange(id, what, value);
+    }
+
+    /** Style editor {@code id} closed (G4.2c3). */
+    public static void featureEditClose(int id) { WindowApp.featureEditClose(id); }
+
+    /** One of 5.5's drawables by name as PNG bytes (G4.2c3), or null. */
+    public static byte[] drawable(String name) { return WindowApp.drawable(name); }
 
     /** What the overlay worker has done since the last call: kind, path, "1" or "0", ... (G4.1c). */
     public static String[] overlayResults() { return WindowApp.overlayResults(); }
@@ -285,6 +342,37 @@ public final class EngineBridge {
             return null;
         } finally {
             if (dataSource != null) dataSource.delete();
+        }
+    }
+
+    /**
+     * The FalconView resolvers' check (G4.3): 5.5's {@code
+     * MsAccessDatabaseFactory.createDatabase(file)} and a first row from
+     * {@code select * from TABLE} ("Main" for a DRW, "Points" for an LPT).
+     * False when the file is missing or isn't an Access database. 5.5
+     * catches nothing there, so a failed open or query throws out of
+     * {@code match}; here it is logged and answers no match, since a throw
+     * can't cross the JNI call.
+     */
+    public static boolean msAccessHasRows(String path, String table) {
+        final java.io.File file = new java.io.File(path);
+        if (!file.exists()) {
+            System.err.println("EngineBridge: Access database does not exist: " + path);
+            return false;
+        }
+        com.atakmap.database.DatabaseIface database = null;
+        com.atakmap.database.CursorIface cursor = null;
+        try {
+            database = com.atakmap.map.formats.msaccess.MsAccessDatabaseFactory.createDatabase(file);
+            if (database == null) return false;
+            cursor = database.query("select * from " + table, null);
+            return cursor != null && cursor.moveToNext();
+        } catch (Throwable t) {
+            System.err.println("EngineBridge: Error occurred reading " + table + " from " + path + ": " + t);
+            return false;
+        } finally {
+            if (cursor != null) cursor.close();
+            if (database != null) database.close();
         }
     }
 

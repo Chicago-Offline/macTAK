@@ -387,7 +387,9 @@ macTAK still gates them in each PR (owner, 2026-11-29), so it needs one
 real file of each:
 
 - **DRW and LPT:** public samples with a known licence, found in
-  G4.3's PR. The owner picks among them before any is checked in.
+  G4.3's PR. The owner picks among them before any is checked in. None
+  turned up (GitHub, Peregrine, Falconvert and Excel2FV hold none), so
+  macTAK writes its own with Jackcess (owner, 2026-12-02; §G4.3 as built).
 - **MVT:** tiles generated from an existing GeoJSON fixture with an open
   tool, in G4.4b's PR.
 
@@ -512,7 +514,7 @@ sniffing, scan order, the refresh, and the one scan per launch.
   `geojson-zipped`, so a zipped GeoJSON in `overlays/` doesn't parse
   there either, and macTAK keeps that;
 - FalconView's and MVT's icons, which are Android resources, come with
-  G4.3 and G4.4b;
+  G4.3 (done) and G4.4b;
 - the content resolvers, the Overlay Manager groups and the parse-error
   notices (stderr for now) come with G4.1c;
 - the importers come with G4.1b;
@@ -1171,11 +1173,11 @@ the kernel's `Utils.isFeatureVisible`, and the click in
   with the same id in two stores (here the first found; 5.5's map keeps
   the last).
 - A feature row has no pan or send button (`getExtraView` hides them); its
-  edit button comes with c3. A GeoPackage's feature has no eye and no
+  edit button came with c3. A GeoPackage's feature has no eye and no
   delete, but goes to.
 - A point goes to as a Marker (fitted into 1/18th of the view and
   focused), anything else as a shape (fitted). The radial and details 5.5
-  opens with it come with c2.
+  opens with it came with c2: the click opens the feature's details.
 - A row whose one feature set holds the only hidden feature reads as
   hidden (the store's `visibleOnly` answer for the set).
 
@@ -1193,9 +1195,12 @@ shows nothing while it loads, and is tried once a session; a failed one
 stays blank until a relaunch. The cache is 5.5's file, seeded with 5.5's
 100 Google Earth icons (`maps.google.com/mapfiles/kml/...`), so those show
 offline; the map's own icons share it. HTTPS certificates are checked (the
-JVM's default), as G4.1d's remote import checks them. One difference: 5.5
-loads a loaded icon again through the loader on each bind; macTAK keeps
-its bytes. Asset, base64 and file icons show too.
+JVM's default), as G4.1d's remote import checks them. As 5.5, only each
+URI's status is kept: once loaded, each draw of its row loads it again
+through the loader (from the cache, for an icon under 128x128), and its
+row isn't redrawn when it arrives (5.5 has nothing that reacts to
+`ICON_LOADING`); it shows the next time the row draws. Asset, base64 and
+file icons show too.
 
 **Gate:**
 
@@ -1218,4 +1223,438 @@ its bytes. Asset, base64 and file icons show too.
   rows read, the fields, open folders below, the search. `OverlayManagerTests`
   (+2): a feature's eye and delete, a folder's trail; a GeoPackage
   feature's lack of both.
-- Owner hand check: not yet run.
+- Owner hand check: PASSED (2026-12-02), on main 2fd31ad with a KMZ
+  (nested folders, lines, a yard, a KMZ-packed icon, Google Earth paddles,
+  a 120 m point) and a one-line GeoPackage: rows open in place, icons,
+  colours, position, range, bearing and altitude, go-to with select and
+  show, eye kept across a relaunch, folder eye, delete kept across a
+  relaunch, search ("trail", "r", "zzz"), and a GeoPackage feature with no
+  eye or delete.
+
+## G4.2c2 as built (`g4/feature-details`)
+
+A feature of the file overlays or a GeoPackage answers a click on the map,
+as 5.5's `FeatureDataStoreDeepMapItemQuery` makes it a map item with the
+feature radial (`menus/feature_menu.xml`, `feature_point_menu.xml`) and
+`FeaturesDetailsDropdownReceiver` shows it. macTAK's stand-ins are G3.9c's:
+a right-click menu for the radial, the inspector beside the map for the
+drop-down.
+
+**The engine** (`dev/g2/render`):
+
+- `FeatureHits`: 5.5's `deepHitTestItemsImpl`. A click's pixel goes to each
+  feature layer's `HitTestControl` (the renderer's own test, 32 pixels
+  across, limit 1) on the GL thread, in 5.5's order
+  (`RootMapGroup.deepHitTest`): the overlays' queries run in their
+  `IdentityHashMap`'s order, the file overlays' and the GeoPackages', so
+  which goes first is fixed for a launch but not from one launch to the
+  next, and the first with a hit ends it. The GeoPackages' query asks
+  every GeoPackage (`GeoPackageMapItemQuery`), and the hits are sorted by
+  `ZORDER_HITTEST_COMPARATOR`: a point (a Marker, z-order -99) before a
+  line or shape (2), then the newest map item (each layer keeps its
+  features' map items in an LRU of 100 while their version holds).
+- `FeatureSetRoots.addDetails` and `FeatureMetadata`: `featureToMapItem`'s
+  metadata. The feature's row (c1's fields), then its title (its name, else
+  its name attribute, else "[Unnamed]"), the Metadata HTML and the remarks
+  (`attributesToMetadata`: an "html" attribute as it is, its newlines `<BR>`
+  when it holds no tags; else a table of every attribute, `name*` ones left
+  out when there is a title, a long "date"/"time" past 5.5's cutoff as a
+  date), its feature set's name, its file (`Utils.getSourceFile`: none for a
+  GeoPackage's) and whether it is editable (not MVT's).
+- `WindowApp.featureAt` (`EngineBridge.featureAt`): the hit on the GL thread,
+  waited for (up to a second), then the details off it. `featureDetails`
+  reads them by id, for a row. `setFeatureLabelVisible`: the layer's
+  `FeaturesLabelControl.setShapeLabelVisible`, on the GL thread.
+- `RenderSmoke --hit-feature LAT,LON`: the hit and its details at a point's
+  pixel.
+
+**The app** (`MacTAKCot`, `MacTAKComms`, `MacTAK`):
+
+- `FeatureDetails` (the map item's fields), parsed by `FeatureChildren`;
+  `FileOverlays.details(of:)` for a row.
+- `FeatureInspector`: the inspected feature (`SHOW_DETAILS`), the eye
+  (`TOGGLE_VISIBILITY`: hidden in its store; off when the store keeps no
+  visibility per feature), the label (`LABEL_TOGGLE`), and the Details
+  tab's Raw box (5.5's `mapItemRawRemarks`, in the app's settings).
+- `EngineHost`: after a marker and a route line, a click asks for a feature;
+  a running tool takes it as the ground, as it does a route's line. A
+  right-click on one opens its menu.
+- The menu (`FeatureActions`): Details, Range & Bearing from Here (5.5's
+  pairing line: from a point's position, or from a shape's click point
+  with the start marker; from a row with no click, the tool asks for the
+  start), Hide, and Labels for a line or a shape.
+- The inspector (`FeatureInspectorView`): a Metadata tab (the HTML, or "No
+  Metadata", in a web view with JavaScript off; relative links read the
+  feature's file as a zip, as 5.5's `shouldInterceptRequest` reads
+  `file:///android_asset/` from a KMZ, `EngineBridge.metadataEntry`, as
+  text/html whatever it is; else the app's own asset at that path, as
+  Android's WebView loads `file:///android_asset/` itself) and a Details tab
+  (`MapItemDetailsView`: name, location and altitude, remarks as HTML or
+  raw). A feature row's click in the Overlay Manager opens it too.
+
+**As 5.5, quirks included:**
+
+- The table keeps a "Name" attribute when there is a title: only names
+  starting with a lower-case "name" are left out.
+- The details' range and bearing table isn't shown (5.5 hides it since
+  3.2), nor the Send/Export row.
+- A row's Hide only hides: the eye there is `TOGGLE_VISIBILITY`, which sets
+  the feature hidden; it shows again from its row in the Overlay Manager.
+- A feature's label state lasts the session (5.5 keeps it on the feature's
+  cached map item).
+- Every `file:///android_asset/` request a feature's file answers is
+  "text/html" (WebKit still shows an image so typed, as Android's WebView
+  does), read whole through takkernel's `ZipVirtualFile`, whose stream of a
+  stored (uncompressed) entry ends at 16384 bytes, in 5.5 too.
+- Which store a click tries first, the file overlays' or the GeoPackages',
+  changes from launch to launch, as 5.5's `IdentityHashMap` order does.
+
+**How macTAK does it:**
+
+- The radial's blast rings and 9-line (`capability.weapons`,
+  `capability.fires`) and polar coordinates aren't in the menu: macTAK has
+  none of them yet (G3.9c left them out of the point menu too).
+- The Metadata tab's edit button came with c3. The Details tab's gallery
+  button comes with attachments (5.5's `.ATTACHMENT_URIS`), which no
+  provider macTAK uses sets.
+- The click on a point starts Range & Bearing at the point's position, not
+  at its marker; a feature doesn't move, so the line is the same.
+
+**Gate:**
+
+- `dev/g4/test/feature-details.sh` (CI): `feature-details.kml`'s Pier, Notice
+  and Fence and a GeoPackage's line, each found at its pixel with its
+  title, feature set, file and HTML (the table, and an "html" field with
+  `<BR>`); the GeoPackage's line answers from its own store, with no
+  file; empty ground finds nothing. A second GeoPackage's line crossing
+  the first, drawn on top: a click where only it is makes its map item
+  first, so on the crossing the first line's, newer, wins (it fails under
+  the old "drawn on top first" order, checked by A/B). The Metadata tab's
+  answer (`--metadata-entry`): a KMZ's 5 MB deflated entry whole, none
+  from a plain KML or for an entry the KMZ hasn't.
+- `FeatureDetailsTests` (7): the fields, a GeoPackage feature's missing eye
+  and file, a short answer, a row's details from its store, the eye, the
+  label on and off, the Raw box kept.
+- Owner hand check: PASSED (2026-12-01). The 5.5-parity changes (#303),
+  PASSED 2026-12-02: a web icon (served after 5 s) stays blank in its row
+  and shows when the row redraws; a KMZ's Metadata tab shows its own
+  image.
+
+## G4.2c3 as built (`g4/feature-edit`)
+
+5.5's style editor, read from `com.atakmap.android.features`:
+`FeatureEditDropdownReceiver` (its three `show`s), `FeatureEditDetailsView`
+(`setRequests`, `_addStyleFromFeature`, `_setVisibleElements`, `_getColor`,
+the `_update*` methods, `requestUpdate` and `UpdateRequest`, the four
+`StyleModifier`s and `modifyCompositeStyle`, the icon adapters),
+`FeatureEditRequest`, `FeatureEditListUserSelect` (`accept`,
+`processUserSelections`, `merge`), the edit buttons of
+`FeatureHierarchyListItem` and `FeatureSetHierarchyListItem` (with
+`getFeatureQueryParams`), `FeaturesDetailsDropdownReceiver.editStyle`,
+`HierarchyListReceiver.multiselectPrompt`, `HierarchyListAdapter`'s
+selected paths, `gui/ColorPalette` and `ColorPicker`, layout
+`edit_feature_view`, and the kernel's `GLBitmapLoader` resource loader.
+
+**The engine** (`dev/g2/render`):
+
+- `FeatureEdits`: `FeatureEditRequest` (a store and a query, its equality
+  and hash as 5.5's), the requests each way in builds (`feature`,
+  `rowEdit`, `selectedFolder`, `selectedType`), Multi-Select's `merged`,
+  and `Session`, the view without its views: `open` is `setRequests` (the
+  styles of every feature found, which controls show; null when a query
+  fails), `state` what the views show, and `thickness`, `opacity`,
+  `color`, `icon` the four changes, each sent to every feature on an
+  8-thread pool (`UpdateRequest`, 15 ms between requests).
+- `OverlayStore.editRequests`: the app's description of what it edits
+  ("feature", "row", "folder", "type") as requests on the file overlays'
+  store, merged.
+- `WindowApp` (`EngineBridge`): `featureEditOpen`, `featureEditChange`,
+  `featureEditClose`, the open editors by id; each change written posts an
+  "edit" result, and the Overlay Manager rebuilds.
+- `DrawableIcons`: the "android.resource" icons the editor writes, by name
+  (below), registered over the engine's loader for that scheme, and
+  `EngineBridge.drawable` for the app. The bitmaps are 5.5's
+  (`resources/res/drawable`: the four markers, green_flag, sensor,
+  ic_menu_binos, and the Spot Map selectors' nine-patch default images,
+  for the picker only).
+- `RenderSmoke --edit KIND TARGET WHAT VALUE` and `--expect-edited-run`.
+
+**The app** (`MacTAKCot`, `MacTAKComms`, `MacTAK`):
+
+- `FeatureEditor`: the three ways in (`edit(feature:)`, `edit(row:)` with
+  its 500-feature limit, `edit(selection:)` titled "Edit Features"), the
+  toasts, the four changes, `close`; which rows Edit Features takes
+  (`accepts`), what it edits of the checked rows (`targets`: the highest
+  checked), which rows have the edit button; the icon dialog's pages and
+  the page kept (`feature.editor.iconset.page`). `ColorPaletteState` is
+  5.5's palette as the editor opens it.
+- `FeatureEditorView`: the editor in the inspector column, over the
+  details it may be opened from (5.5's drop-down over the details'), with
+  Done to close it. `ColorPaletteView` ("Select A Color": the grid, the
+  preview, Custom, Opacity), `CustomColorDialog` (R, G, B),
+  `IconsetDialog`, `FeatureEditToast` (`Toast.LENGTH_LONG`, over the map).
+- The details' Metadata tab has the edit button; a folder row and a
+  feature row of the file overlays' store have one; Multi-Select is a
+  menu, "Choose Multi-Select Action": Edit Features and Delete.
+- `OverlayTree.Node.contentType`: a folder row's list type, for the edit
+  button's MVT rule.
+- A drawable that macTAK ships shows as its bitmap in a row
+  (`IconCache`, `getUriBitmap`'s resource case); one it doesn't, and that
+  no symbol stands for, shows nothing.
+
+**As 5.5, quirks included:**
+
+- The details' edit button is always there and opens the file overlays'
+  store by the feature's id, whatever store the feature is in (5.5's XXX
+  in `editStyle`). A GeoPackage feature's id isn't in it, so the editor
+  opens with only the colour button and changes nothing; if a file
+  overlay's feature has the same id, that one is edited.
+- A folder row's edit button edits its own feature set when it has one,
+  not the folders below it; with none, every set below it. Its 500 limit
+  is the folder's descendant count; Multi-Select has none.
+- The editor shows the last feature's value of each kind; a request that
+  finds nothing still opens it. The colour button takes the last shown
+  control's colour (icon, then stroke, then fill), and only a colour
+  change changes it (not Opacity). The palette opens on the icon's colour,
+  else the fill's, else the stroke's. The thickness bar opens at
+  `(width - 1) * 10`, cut to a whole number.
+- Each change cancels the one of the same editor still going, whatever it
+  changed (`UpdateRequest`'s hash is its requests'): a colour still being
+  written stops when the thickness moves.
+- A grid colour is chosen opaque, as it is. The palette's Opacity and
+  Custom only change the preview, which is chosen by clicking it, and then
+  the stroke takes that alpha too. A colour keeps a fill's own alpha
+  (`ColorModifier`); Opacity sets only the fill's.
+- A Spot Map icon is a selector (XML), which no bitmap decode reads: the
+  map draws the engine's dot instead, its row shows no icon, and the
+  image button shows nothing when the editor opens again. The picker
+  shows the selector's default image.
+- `merge` checks the first request's feature set ids twice, never the
+  other's.
+- Edit Features clears Multi-Select before the editor opens.
+
+**How macTAK does it:**
+
+- 5.5's resource URIs carry an R id the Android build generates;
+  macTAK's carry the drawable's name
+  ("android.resource://com.atakmap.app.civ/hostile"), as c1's rows
+  already do, and its own loader reads them.
+- 5.5 offers Edit Features only inside File Overlays (its lists open as
+  pages); the Overlay Manager opens lists in place, so it is always
+  offered, and only the rows 5.5 would accept get a check box (owner,
+  2026-12-02). Export, the menu's third action, comes with G4.8.
+- Unchecking a row under a checked list unchecks the list, leaving its
+  other rows checked, as 5.5's selected paths do; before, the list stayed
+  checked whole (Delete too).
+- 5.5 never stops an editor's update pool; macTAK's threads end once the
+  editor is closed and its changes are written.
+- The icon dialog has no user icon set pages: macTAK has none until G4.6.
+
+**Gate:**
+
+- `dev/g4/test/feature-edit.sh` (CI, `feature-edit.kml`): each editor's
+  opening state; a feature's colour, kept across a relaunch; a row's
+  thickness; a row's colour on its own set only; a fill's colour keeping
+  its opacity, then Opacity full; an icon to hostile, then to a Spot Map
+  selector (the dot); the KML list's colour on every feature; all kept
+  relaunched; a gone row doesn't open. The wrong feature, Thin and an
+  unchanged Opacity each fail their check. A/B: without `DrawableIcons`
+  the engine can't handle the hostile icon and its check fails.
+- `FeatureEditorTests` (16): what each way in asks for, the toasts and the
+  500 limit, the changes, one editor at a time, Edit Features over the
+  rows, the edit buttons, the palette and the icon pages.
+- Owner hand check: PASSED (2026-12-02), on `feature-edit.kml`: the
+  details', a folder's and a feature's edit buttons, colour, thickness,
+  opacity, the palette's preview and Custom, Markers and Spot Map icons,
+  Multi-Select's Edit Features and unchecking under a checked list, and
+  the edits kept across a relaunch.
+
+## G4.3 as built (`g4/falconview`)
+
+5.5's FalconView import, read from `gov.tak.api.importfiles`'
+`ImportDRWResolver` and `ImportLPTResolver`, `ImportFilesTask.
+GetKernelSorters`, the app's `FalconViewSpatialDb`,
+`FalconViewContentHandler` and `FalconViewContentResolver`, and takkernel's
+`FalconViewFeatureDataSource` (C++) and `MsAccessDatabaseFactory`.
+
+**The engine** already had what 5.5 has: `FalconViewFeatureDataSource`
+over mdbtools, registered at priority 2 by `LayerStore` (G4.1a), and the
+content sources' `falconview` hint. What G4.3 adds:
+
+- `EngineBridge.msAccessHasRows(path, table)`: 5.5's
+  `MsAccessDatabaseFactory.createDatabase` and a first row from `select *
+  from TABLE`. 5.5 catches nothing there, so a failed open or query throws
+  out of `match`. A throw can't cross the JNI call, so macTAK logs it and
+  answers no.
+- 5.5's LPT icons: `asset://lpticons/lpt_<name>.png`, the name lower-cased
+  with spaces and dashes made underscores, and `blue local` when the
+  column is empty. All 217 of the app's `assets/lpticons` are copied into
+  `dev/g2/render/resources/assets/lpticons`, where `ClasspathAssets` serves
+  them. `ic_falconview_lpt` and `ic_falconview_drw` (5.5's xhdpi
+  drawables) go into `resources/res/drawable`.
+
+**The resolvers** (`MacTAKComms/ImportFiles/ImportFalconViewResolvers.swift`):
+
+- DRW: a `.drw` whose table `Main` has a row. LPT: a `.lpt` whose table
+  `Points` has a row. Both sort into `overlays/`, with content type `DRW`
+  or `LPT` and MIME `application/x-msaccess`, which the FalconView content
+  sources' importers take.
+- They take `GetKernelSorters`' places: DRW after KML (`DRW File`), LPT
+  after the GPX route resolver. 5.5 names LPT's resolver with
+  `R.string.gpx_file`, `GPX File`, not `lpt_file`; ported as that.
+- The query is the engine's (`ImportResolvers.msAccessHasRows`, on the
+  main thread, as the KMZ resolver's `ogr.Open` is). With no engine,
+  neither matches.
+- The Overlay Manager's LPT and DRW lists take 5.5's icons
+  (`FalconViewSpatialDb.getIconPath`).
+
+**The fixtures** (`dev/g4/fixtures`): `falconview-line.drw` and
+`falconview-points.lpt`, Jet 4 (Access 2000) databases written by
+`falconview/MakeFalconView.java` over Jackcess 4.0.5 (Apache-2.0).
+`falconview/make-falconview.sh` fetches it and its two dependencies from
+Maven Central, pinned by SHA-256, into `~/.cache/mactak/jackcess`; run it
+only to change the files. Jackcess is a dev tool and doesn't ship. 5.5
+reads both tables by column position, never by name, so the generator
+names only what it reads:
+
+- DRW `Main`: item number, data type, data. Item 1 is an open red
+  polyline (colour 249), 8 px, along `overlay-line.kml`'s line; item 2 a
+  closed square outlined black and filled solid blue (252).
+- LPT `Points`: id, description, latitude, longitude, elevation, eight
+  columns 5.5 doesn't read, then the icon at column 13. One point is
+  `redstar`, the other has no icon name, so it gets 5.5's default.
+
+They are macTAK's, not FalconView's, so a field a real file has and 5.5's
+reader ignores isn't here.
+
+**Gate:**
+
+- `dev/g4/test/falconview.sh` (CI): the DRW's red line and blue fill, and
+  the LPT's red star and default blue icon, drawn from the store with the
+  `falconview` hint, two items each. The Access check
+  (`RenderSmoke --access-rows`) answers yes for each fixture's own table,
+  and no for the other table, a text file named `.drw` (a CAD drawing has
+  that extension too), an empty file and a missing one, without crashing.
+  The pixel checks must fail for the DRW given to `ogr` and on an empty
+  store.
+- `FalconViewResolverTests` (5): each resolver's match and types, their
+  places and names in `GetKernelSorters`, the content sources' icons, and
+  both imported through the chain to the store with the `falconview`
+  hint. `ImportResolverTests` counts 13 sorters.
+- Owner hand check: PASSED (2026-12-02), in the rebuilt app with both
+  fixtures imported through File > Import…: the line, the filled square,
+  the red star and the default icon on the map; the DRW and LPT lists
+  with their icons; the feature rows, go-to, eye and delete; all kept
+  across a relaunch.
+
+## G4.4a as built (`g4/dted`)
+
+5.5's DTED import, read from `gov.tak.api.importfiles`' `ImportDTEDResolver`
+and `ImportDTEDZResolver` (v1, v2), the app's `DTEDZCallback`,
+`ImportResolverCallbackRegistry`, `ImportFilesTask.GetKernelSorters`,
+`ElevationMapComponent` and `ElevationContentChangedDispatcher`, and
+takkernel's `Dt2FileWatcher` and `DtedElevationSource`.
+
+**The engine** (`mactak.render.AtakDted`), as `ElevationMapComponent`
+serves `DTED/`, in the app (`WindowApp`, with an ATAK directory) and in
+`RenderSmoke --atak-dir`:
+
+- a `DtedElevationSource` on `<atak>/DTED/`, attached whether the
+  directory exists or not (`findDtedPaths` doesn't check). It looks for
+  each cell's file on every query, so heights over a new cell answer at
+  once;
+- a "DTED" content-changed dispatcher, attached as well, and a
+  `Dt2FileWatcher` on the directory. Every 10 s the watcher scans it, and
+  when the coverage changes (never on its first scan) it fires the
+  dispatcher, so the terrain renderer rebuilds its tiles. 5.5's dispatcher
+  is package-private in the app, so `AtakDted` has its port. The watcher
+  is a daemon thread here, so its sleep never holds up an exit.
+- teardown detaches both sources and stops the watcher (G2 trap #73).
+
+The bundled GeoTIFF stays attached beside them. Where both cover a point,
+the engine's elevation manager takes the finer one.
+
+**The resolvers** (`MacTAKComms/ImportFiles/ImportDTEDResolvers.swift`),
+after DRW in 5.5's order:
+
+- `ImportDTEDResolver` ("DTED Cell", `DTED`, `application/dted`): a name
+  ending `.dt0`–`.dt3` in any case. `readDtedFile` names the destination
+  from the first 24 characters (the User Header Label): the longitude's
+  hemisphere and degrees for the directory, the latitude's for the file,
+  and the name's own extension lower-cased (`w123/n37.dt1`). As 5.5, it
+  always moves the file, whatever the copy flag says; a file already in
+  its place returns true unsorted. 5.5 throws when the file can't be
+  opened; here there is no destination.
+- `ImportDTEDZv1Resolver` (`.zip`) and `ImportDTEDZv2Resolver` (`.dpk`),
+  both "Zipped DTED directories", `Zipped DTED`, `application/zip`. They
+  match on an entry ending `.dt0`–`.dt3` whose own name starts with a
+  lower-case `n`, `s`, `w` or `e`, or else whose header `readDtedFile`
+  reads. Once one matches it is the only resolver (`filterFoundResolvers`),
+  and its sort is the begin-import listeners' alone: the archive stays
+  where it is, and no import listener (so no "Finished Import") hears of it.
+- No importer takes `DTED`, as in 5.5, whose only elevation importer is
+  tiled terrain's (G4.7); the receiver logs it.
+- 5.5's file browser lists `dpk` and `zip` but no `.dt*` extension, so a
+  single cell comes in by the import scan, not the Import Manager; macTAK
+  keeps that.
+
+**`DTEDZCallback`**: the registry gives it both zipped resolvers'
+begin-import and file-sorted listeners. It posts "Importing DTED", then
+writes each cell into `DTED/` under 5.5's name:
+
+- `w122n37.dt2` (e/w, then n/s at the fifth character) goes to
+  `w122/n37.dt2`;
+- a cell inside an `e`/`w` directory keeps the pair, lower-cased;
+- USGS's `n37_w122_1arc_v3.dt2` swaps the first two `_` parts;
+- anything else takes its header's name.
+
+Every tenth cell updates the notice ("Processing w122/n37.dt2"). An entry
+that can't be read or written is skipped. Only an archive that won't open
+is an error. The notice is replaced by "DTED Import Completed " (5.5's
+string, with its trailing space), with "with errors" after it on an error.
+As 5.5, its file-sorted path opens the notification's URI string as a
+path, so it would always end with errors; nothing calls it. macTAK's zip
+reader refuses zip64, so an archive over 4 GB doesn't open (an error),
+and a cell is capped at 1 GB inflated.
+
+**Gate:**
+
+- `dev/g4/test/dted.sh` (CI) uses G2's DTED level 1 cell (`make-dem.sh`:
+  550 m above sea level at 37.79N 122.45W):
+  - launch: the cell is in `DTED/` at start, and the height and the
+    terrain under three rays check out;
+  - live: the map settles without it, then the cell lands
+    (`RenderSmoke --add-dted`). The watcher reports it, and the terrain is
+    rebuilt over it;
+  - none: the height check must fail.
+- A/B for the live leg: with the dispatcher's `contentChanged` call
+  removed, the watcher still reports the cell and heights still answer,
+  but the terrain stays flat (rays at 0 m against 517.73 m ground) and the
+  leg fails. With the copy on the first frame instead, before the terrain
+  held any tiles, it passed either way, so the copy waits for the settle.
+- `DTEDResolverTests` (7): `readDtedFile`, the cell's move, the zipped
+  match and filter, the callback's names and notices, an archive that
+  won't open, the resolvers' places and names in `GetKernelSorters`, and
+  both through the import task. `ImportResolverTests` counts 16 sorters.
+
+## Traps
+
+- **1 — one feature renderer deleted another's still-mapped buffers**
+  (#298). `GLBatchGeometryFeatureDataStoreRenderer3` keeps the buffers it
+  stops using in one discard list per render context, shared by every
+  feature renderer, and `draw()` deletes the whole list after unmapping
+  only its own queued buffers (G3 trap 20 and patch 42). With a
+  GeoPackage's renderer beside the file overlays', one renderer deleted
+  a batch the other had received mapped and not yet drawn; the owner's
+  `drawImpl` then unmapped a deleted name: `GL_INVALID_OPERATION`, "Buffer
+  is not mapped" on ANGLE (`glUnmapBuffer`, found with
+  `MACTAK_GL_DEBUG=2`). It failed CI's GeoPackage renders on frame 3 in 4
+  of 5 runs (`geopackage.sh`, `feature-details.sh`); the dev Mac
+  reproduced it 2 runs in 3 under full CPU load once, then 0 in 6
+  patched and 0 in 6 unpatched, so the local A/B is inconclusive and CI
+  is the evidence. Fix: `../g1/patches/featurerenderer-unmapped-discards-only.patch`
+  deletes only the listed buffers that aren't mapped (`glIsBuffer`,
+  `GL_BUFFER_MAPPED`) and keeps the rest listed until their renderer has
+  unmapped them, in `draw()` and `release()`. In 5.5 nothing checks GL
+  errors, so it was a silent bad call there.
+  `geopackage.sh` now keeps each leg's whole render log beside its image.

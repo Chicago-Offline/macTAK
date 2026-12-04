@@ -57,6 +57,43 @@ final class FakeOverlayEngine: OverlayEngine {
 
     func setOverlayFeatureVisible(fid: Int64, visible: Bool) { featureVisibility.append((fid, visible)) }
     func deleteOverlayFeature(fid: Int64) { deletedFeatures.append(fid) }
+    /// A feature's details by "GEOPACKAGE#fid" ("" for the file overlays' store).
+    var details: [String: [String]] = [:]
+    var detailsAsked: [(geoPackage: String?, fid: Int64)] = []
+    var labels: [(geoPackage: String?, fid: Int64, visible: Bool)] = []
+    func featureDetails(geoPackage: String?, fid: Int64) -> [String]? {
+        detailsAsked.append((geoPackage, fid))
+        return details[(geoPackage ?? "") + "#\(fid)"]
+    }
+    func setFeatureLabelVisible(geoPackage: String?, fid: Int64, visible: Bool) {
+        labels.append((geoPackage, fid, visible))
+    }
+
+    /// The style editors opened (their specs), what featureEditOpen answers
+    /// (id and state; empty: can't open), the changes and the closes.
+    var editsOpened: [[String]] = []
+    var editOpenAnswer: [String] = []
+    var editChanges: [(id: Int, what: String, value: String)] = []
+    /// What featureEditChange answers (the state after); nil echoes the open state.
+    var editChangeAnswer: [String]?
+    var editsClosed: [Int] = []
+    func featureEditOpen(spec: [String]) -> [String] {
+        editsOpened.append(spec)
+        return editOpenAnswer
+    }
+    func featureEditChange(id: Int, what: String, value: String) -> [String] {
+        editChanges.append((id, what, value))
+        return editChangeAnswer ?? Array(editOpenAnswer.dropFirst())
+    }
+    func featureEditClose(id: Int) { editsClosed.append(id) }
+
+    /// EngineBridge.featureAt's answer for a feature row, its details after it.
+    static func details(_ row: [String], geoPackage: String? = nil, title: String = "Pier",
+                        html: String = "<b>pier</b>", remarks: String = "pier", set: String = "described",
+                        file: String = "/o/a.kmz", editable: Bool = true) -> [String] {
+        [geoPackage == nil ? "overlays" : "geopackage", geoPackage ?? ""] + row
+            + [title, html, remarks, set, file, editable ? "1" : "0"]
+    }
 
     /// One children row for a folder: "folder", name, uid, shown, counts.
     static func folder(_ name: String, uid: String = "1", shown: Bool = true, child: Int = 1,

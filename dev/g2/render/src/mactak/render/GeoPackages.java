@@ -248,6 +248,30 @@ public final class GeoPackages {
     }
 
     /**
+     * A feature's details (G4.2c2, {@link FeatureSetRoots#addDetails}); empty
+     * when the file or the feature is gone.
+     */
+    public synchronized String[] details(File file, long fid) {
+        final List<String> out = new ArrayList<>();
+        final GeoPackageFeatureDataStore2 store = storeOf(file);
+        if (store != null) new FeatureSetRoots(store).addDetails(out, fid);
+        return out.toArray(new String[0]);
+    }
+
+    /** Each GeoPackage's layer, by its file's path, in the layer's order (G4.2c2: the hit test). */
+    public List<Map.Entry<String, Layer>> featureLayers() {   // unlocked: the GL thread asks
+        final List<Map.Entry<String, Layer>> out = new ArrayList<>();
+        for (Layer layer : parentLayer.getLayers()) {
+            if (!(layer instanceof FeatureLayer3)) continue;
+            final FeatureDataStore2 store = ((FeatureLayer3) layer).getDataStore();
+            if (!(store instanceof GeoPackageFeatureDataStore2)) continue;
+            out.add(new java.util.AbstractMap.SimpleImmutableEntry<>(
+                    ((GeoPackageFeatureDataStore2) store).getGeoPackage().getFile().getAbsolutePath(), layer));
+        }
+        return out;
+    }
+
+    /**
      * A GeoPackage list's search (G4.2c): its features named like
      * {@code terms}, with no type filter (GeoPackageMapOverlay's list has
      * none), in the box (NaN: no box).

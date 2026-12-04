@@ -115,6 +115,8 @@ public final class WindowApp {
     private static volatile OverlayStore overlays;
     /** The GeoPackage feature layers (G4.2b), once open; null before and after. */
     private static volatile GeoPackages geoPackages;
+    /** A click's feature hit test (G4.2c2), its queries kept for the session as 5.5 keeps them. */
+    private static volatile FeatureHits featureHits;
     /** What the GeoPackage imports came to (G4.2b): path, result each. */
     private static final java.util.concurrent.ConcurrentLinkedQueue<String[]> geoPackageDone =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -129,6 +131,8 @@ public final class WindowApp {
     private static PersistentRasterDataStore rasterStore;
     private static final java.util.List<com.atakmap.map.elevation.ElevationSource> elevationSources =
             new java.util.ArrayList<>();
+    /** G4.4a: the ATAK directory's DTED/, as 5.5's ElevationMapComponent serves it. */
+    private static AtakDted atakDted;
     private static EglRenderContext ctx;
     /** NativeEgl.init succeeded: teardown must destroy EGL even when it
      *  failed before the render context existed (G2.5 #7). */
@@ -292,6 +296,70 @@ public final class WindowApp {
         return sm == null || m == null ? null : m.markerAt(sm, x, y, radius);
     }
 
+    /** How long a click waits for the GL thread's hit test. */
+    private static final long HIT_TEST_WAIT_MS = 1000;
+
+    /**
+     * The feature under a surface pixel and its details (G4.2c2,
+     * {@link FeatureHits#details}); null for none, or before the first
+     * frame. The hit test runs on the GL thread; this waits for it.
+     */
+    public static String[] featureAt(float x, float y) {
+        final GLMapView v = view;
+        final EglRenderContext c = ctx;
+        final com.atakmap.map.MapSceneModel sm = scene;
+        final FeatureHits hits = featureHits;
+        if (v == null || c == null || sm == null || hits == null) return null;
+        final double[] ground = MapPick.ground(sm, x, y);
+        if (ground == null) return null;
+        final GeoPoint geo = new GeoPoint(ground[0], ground[1]);
+        final java.util.concurrent.FutureTask<FeatureHits.Hit> task =
+                new java.util.concurrent.FutureTask<>(() -> hits.top(v, c, x, y, geo));
+        c.queueEvent(task);
+        c.requestRefresh();   // an idle map runs its queue only on a refresh
+        final FeatureHits.Hit hit;
+        try {
+            hit = task.get(HIT_TEST_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            return null;
+        }
+        return hit == null ? null : hits.details(hit);
+    }
+
+    /**
+     * A feature's label on the map (G4.2c2, 5.5's {@code labels_on} on a
+     * feature's map item): its layer's FeaturesLabelControl, on the GL
+     * thread. Nothing before the map runs or when the layer is gone.
+     */
+    public static void setFeatureLabelVisible(String geoPackage, long fid, boolean visible) {
+        final GLMapView v = view;
+        final EglRenderContext c = ctx;
+        if (v == null || c == null) return;
+        com.atakmap.map.layer.Layer layer = null;
+        if (geoPackage == null || geoPackage.isEmpty()) {
+            if (overlays != null) layer = overlays.layer();
+        } else if (geoPackages != null) {
+            for (java.util.Map.Entry<String, com.atakmap.map.layer.Layer> e : geoPackages.featureLayers())
+                if (e.getKey().equals(geoPackage)) layer = e.getValue();
+        }
+        if (layer == null) return;
+        final com.atakmap.map.layer.Layer2 target = com.atakmap.map.layer.LegacyAdapters.adapt(layer);
+        c.queueEvent(() -> v.visitControl(target,
+                (com.atakmap.map.layer.feature.control.FeaturesLabelControl ctrl) ->
+                        ctrl.setShapeLabelVisible(fid, visible),
+                com.atakmap.map.layer.feature.control.FeaturesLabelControl.class));
+        c.requestRefresh();
+    }
+
+    /** A feature's details by id (G4.2c2: a row's go-to), as {@link #featureAt} gives them; null when gone. */
+    public static String[] featureDetails(String geoPackage, long fid) {
+        return FeatureHits.details(new FeatureHits.Hit(geoPackage == null || geoPackage.isEmpty() ? null : geoPackage,
+                fid), overlays, geoPackages);
+    }
+
     /**
      * What 5.5's FOVFilter.MapState reads off the map view (G3.11b): the
      * scene's inverse at the surface's four corners and its middle (not a
@@ -326,8 +394,8 @@ public final class WindowApp {
 
     /**
      * An http(s) icon's PNG bytes for the Overlay Manager (G4.2c1, {@link
-     * RemoteIcons#icon}): the bytes once loaded, empty while loading, null
-     * when it can't be loaded or the map isn't up.
+     * RemoteIcons#icon}): empty on the first ask, the bytes (loaded again)
+     * once loaded, else null, as before the map is up.
      */
     public static byte[] remoteIcon(String uri) { return RemoteIcons.icon(ctx, uri); }
 
@@ -406,6 +474,69 @@ public final class WindowApp {
             return true;
         });
     }
+
+    /** The open style editors (G4.2c3), by id. */
+    private static final java.util.Map<Integer, FeatureEdits.Session> featureEdits = new java.util.HashMap<>();
+    private static int nextFeatureEdit = 1;
+
+    /**
+     * Opens a style editor on the file overlays' store (G4.2c3,
+     * {@link OverlayStore#editRequests}): its id, then
+     * {@link FeatureEdits.Session#state}; empty when it can't open (a row
+     * gone, a query failed), as 5.5's {@code isClear}. Each change it
+     * writes posts an "edit" result when done ({@link #overlayResults}).
+     */
+    public static String[] featureEditOpen(String[] spec) {
+        final OverlayStore o = overlays;
+        if (o == null) return new String[0];
+        final java.util.List<FeatureEdits.Request> requests = o.editRequests(spec);
+        final FeatureEdits.Session s = requests == null ? null
+                : FeatureEdits.Session.open(requests, () -> overlayDone.add(new String[] {"edit", "", "1"}));
+        if (s == null) return new String[0];
+        final int id;
+        synchronized (featureEdits) {
+            id = nextFeatureEdit++;
+            featureEdits.put(id, s);
+        }
+        final String[] state = s.state();
+        final String[] out = new String[state.length + 1];
+        out[0] = Integer.toString(id);
+        System.arraycopy(state, 0, out, 1, state.length);
+        return out;
+    }
+
+    /**
+     * A change in editor {@code id}: "thickness" (0-100), "opacity"
+     * (0-255), "color" (ARGB) or "icon" (a URI). Its state after, or empty
+     * when it is closed.
+     */
+    public static String[] featureEditChange(int id, String what, String value) {
+        final FeatureEdits.Session s;
+        synchronized (featureEdits) {
+            s = featureEdits.get(id);
+        }
+        if (s == null) return new String[0];
+        switch (what) {
+            case "thickness": s.thickness(Integer.parseInt(value)); break;
+            case "opacity": s.opacity(Integer.parseInt(value)); break;
+            case "color": s.color(Integer.parseUnsignedInt(value)); break;
+            case "icon": s.icon(value); break;
+            default: throw new IllegalArgumentException("unknown edit: " + what);
+        }
+        return s.state();
+    }
+
+    /** Editor {@code id} closed; its changes still going finish. */
+    public static void featureEditClose(int id) {
+        final FeatureEdits.Session s;
+        synchronized (featureEdits) {
+            s = featureEdits.remove(id);
+        }
+        if (s != null) s.close();
+    }
+
+    /** A 5.5 drawable's PNG bytes by name ({@link DrawableIcons#bytes}), or null. */
+    public static byte[] drawable(String name) { return DrawableIcons.bytes(name); }
 
     /** A folder's rows ({@link OverlayStore#children}); null before the store opens (G4.2c). */
     public static String[] overlayChildren(String path, String[] trail, double lat, double lon) {
@@ -596,6 +727,10 @@ public final class WindowApp {
                 elevationSources.add(ElevationSources.attach(e));
                 System.out.println(TAG + ": elevation " + e.getName() + " attached");
             }
+            if (atakDir != null) {
+                atakDted = new AtakDted(new File(atakDir));
+                System.out.println(TAG + ": DTED in " + new File(atakDir, AtakDted.DIRECTORY));
+            }
             globe = new Globe();
             view = new GLMapView(ctx, globe, 0, 0, w, h);
             ctx.setGLMapView(view);
@@ -664,6 +799,7 @@ public final class WindowApp {
             // VECTOR_OVERLAYS stack is; Swift adds and removes its files
             if (atakDir != null) {
                 RemoteIcons.useCache(new File(atakDir));   // GLMapComponent.initializeIconCacheDB
+                DrawableIcons.register(ctx);
                 final OverlayStore o = new OverlayStore(new File(atakDir));
                 globe.addLayer(o.layer());
                 synchronized (WindowApp.class) {
@@ -679,6 +815,7 @@ public final class WindowApp {
                 final GeoPackages g = new GeoPackages(new File(atakDir));
                 globe.addLayer(g.layer());
                 geoPackages = g;
+                featureHits = new FeatureHits(o, g);
                 overlayWork.execute(() -> {
                     g.loadImports();
                     g.loadOverlays(new File(atakDir, OverlayStore.OVERLAYS));
@@ -1344,6 +1481,10 @@ public final class WindowApp {
         // before the process exits, or C++ static teardown crashes (G2 trap #73)
         for (com.atakmap.map.elevation.ElevationSource e : elevationSources) ElevationSources.detach(e);
         elevationSources.clear();
+        if (atakDted != null) {
+            atakDted.close();
+            atakDted = null;
+        }
         if (store != null) {
             store.close();
             store = null;
@@ -1383,6 +1524,7 @@ public final class WindowApp {
         overlays = null;
         final GeoPackages g = geoPackages;
         geoPackages = null;
+        featureHits = null;
         // a parse still running holds the store: leave it to the process exit
         if (!idle) System.err.println(TAG + ": overlay work still running at teardown; store left open");
         else {

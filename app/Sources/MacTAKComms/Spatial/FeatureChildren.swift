@@ -55,6 +55,26 @@ enum FeatureChildren {
         rows(flat).compactMap { $0[0] == "feature" ? feature($0, store: store, geoPackage: geoPackage) : nil }
     }
 
+    /// The fields of a feature's details after its row (FeatureMetadata).
+    static let detailFields = 6
+
+    /// A feature's details as the engine gives them (G4.2c2,
+    /// `EngineBridge.featureAt`, `featureDetails`): "geopackage" and its
+    /// file's path, or "overlays" and "", then the feature's row, then its
+    /// title, HTML, remarks, feature set, source file ("" for none) and
+    /// "1" when editable. Nil when short or not a feature.
+    static func details(_ flat: [String], clickPoint: CotPoint? = nil) -> FeatureDetails? {
+        guard flat.count >= 2 + fields + detailFields, flat[2] == "feature" else { return nil }
+        let geoPackage = flat[0] == "geopackage" ? flat[1] : nil
+        let row = ArraySlice(Array(flat[2..<2 + fields]))
+        guard let feature = feature(row, store: geoPackage == nil ? .overlays : .geoPackage,
+                                    geoPackage: geoPackage) else { return nil }
+        let m = 2 + fields
+        return FeatureDetails(feature: feature, title: flat[m], html: flat[m + 1], remarks: flat[m + 2],
+                              featureSet: flat[m + 3], file: flat[m + 4].isEmpty ? nil : flat[m + 4],
+                              editable: flat[m + 5] == "1", clickPoint: clickPoint)
+    }
+
     private static func rows(_ flat: [String]) -> [ArraySlice<String>] {
         stride(from: 0, to: flat.count - flat.count % fields, by: fields).map { flat[$0..<$0 + fields] }
             .map { ArraySlice(Array($0)) }

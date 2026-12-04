@@ -64,14 +64,16 @@ public final class EngineBridge {
     private let midSymbolPng, midCanRenderSymbol: jmethodID
     private let midPutMarker, midRemoveMarker, midMarkersReady, midSelfIconUri: jmethodID
     private let midPutLine, midGroundAt, midMarkerAt, midAltitudeSource: jmethodID
-    private let midViewState, midAsset, midGoTo, midZipEntry, midRemoteIcon: jmethodID
+    private let midViewState, midAsset, midGoTo, midZipEntry, midRemoteIcon, midMetadataEntry: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
-    private let midOgrDriverName: jmethodID
+    private let midOgrDriverName, midMsAccessHasRows: jmethodID
     private let midImportGeoPackage, midDeleteGeoPackage, midSetGeoPackageVisible: jmethodID
     private let midGeoPackageResults, midGeoPackageRoots, midGeoPackageBounds: jmethodID
     private let midOverlayChildren, midFindOverlayFeatures, midSetOverlayFeatureVisible: jmethodID
     private let midDeleteOverlayFeature, midGeoPackageChildren, midFindGeoPackageFeatures: jmethodID
+    private let midFeatureAt, midFeatureDetails, midSetFeatureLabelVisible: jmethodID
+    private let midFeatureEditOpen, midFeatureEditChange, midFeatureEditClose, midDrawable: jmethodID
     /// Called when a call across JNI raises; defaults to printing and exit(2).
     public var onFailure: (String) -> Never = { msg in
         fputs("EngineBridge: \(msg)\n", stderr)
@@ -106,6 +108,7 @@ public final class EngineBridge {
         midAsset = try jni.staticMethod(cls, "asset", "(Ljava/lang/String;)[B")
         midZipEntry = try jni.staticMethod(cls, "zipEntry", "(Ljava/lang/String;)[B")
         midRemoteIcon = try jni.staticMethod(cls, "remoteIcon", "(Ljava/lang/String;)[B")
+        midMetadataEntry = try jni.staticMethod(cls, "metadataEntry", "(Ljava/lang/String;Ljava/lang/String;)[B")
         midGoTo = try jni.staticMethod(cls, "goTo", "([DDZZ)V")
         midAddOverlay = try jni.staticMethod(cls, "addOverlay", "(Ljava/lang/String;Ljava/lang/String;)V")
         midRemoveOverlay = try jni.staticMethod(cls, "removeOverlay", "(Ljava/lang/String;)V")
@@ -116,6 +119,7 @@ public final class EngineBridge {
         midOverlayResults = try jni.staticMethod(cls, "overlayResults", "()[Ljava/lang/String;")
         midOverlayRoots = try jni.staticMethod(cls, "overlayRoots", "(DDDD)[Ljava/lang/String;")
         midOgrDriverName = try jni.staticMethod(cls, "ogrDriverName", "(Ljava/lang/String;)Ljava/lang/String;")
+        midMsAccessHasRows = try jni.staticMethod(cls, "msAccessHasRows", "(Ljava/lang/String;Ljava/lang/String;)Z")
         midImportGeoPackage = try jni.staticMethod(cls, "importGeoPackage", "(Ljava/lang/String;Z)V")
         midDeleteGeoPackage = try jni.staticMethod(cls, "deleteGeoPackage", "(Ljava/lang/String;)V")
         midSetGeoPackageVisible = try jni.staticMethod(cls, "setGeoPackageVisible",
@@ -133,6 +137,14 @@ public final class EngineBridge {
                                                      "(Ljava/lang/String;[Ljava/lang/String;DD)[Ljava/lang/String;")
         midFindGeoPackageFeatures = try jni.staticMethod(cls, "findGeoPackageFeatures",
                                                          "(Ljava/lang/String;Ljava/lang/String;DDDD)[Ljava/lang/String;")
+        midFeatureAt = try jni.staticMethod(cls, "featureAt", "(FF)[Ljava/lang/String;")
+        midFeatureDetails = try jni.staticMethod(cls, "featureDetails", "(Ljava/lang/String;J)[Ljava/lang/String;")
+        midSetFeatureLabelVisible = try jni.staticMethod(cls, "setFeatureLabelVisible", "(Ljava/lang/String;JZ)V")
+        midFeatureEditOpen = try jni.staticMethod(cls, "featureEditOpen", "([Ljava/lang/String;)[Ljava/lang/String;")
+        midFeatureEditChange = try jni.staticMethod(cls, "featureEditChange",
+                                                    "(ILjava/lang/String;Ljava/lang/String;)[Ljava/lang/String;")
+        midFeatureEditClose = try jni.staticMethod(cls, "featureEditClose", "(I)V")
+        midDrawable = try jni.staticMethod(cls, "drawable", "(Ljava/lang/String;)[B")
     }
 
     /// Start the render thread on `layer` (w x h pixels at dpi) and return.
@@ -343,10 +355,32 @@ public final class EngineBridge {
         }
     }
 
+    /// The Metadata tab's base URL, 5.5's `file:///android_asset/`.
+    public static let metadataBase = "file:///android_asset/"
+
+    /// A Metadata tab request's answer from the feature's file (G4.2c2), as
+    /// 5.5's `shouldInterceptRequest` gives it: the entry at the URL's path
+    /// under `metadataBase` in the file read as a zip; nil when there is
+    /// none, for the web view to load the app's own asset.
+    public func metadataEntry(file: String, url: String) -> [UInt8]? {
+        call {
+            let jf = try jni.newString(file)
+            defer { jni.deleteLocalRef(jf) }
+            let ju = try jni.newString(url)
+            defer { jni.deleteLocalRef(ju) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = jf
+            a[1].l = ju
+            return try jni.callStaticBytes(cls, midMetadataEntry, a)
+        }
+    }
+
     /// An http(s) icon's PNG bytes, as 5.5's `ATAKUtilities.setIcon` loads
-    /// one for a list row (G4.2c1), without waiting: the bytes once loaded,
-    /// empty while it loads (the first ask starts it), nil when it can't be
-    /// loaded (tried once a session).
+    /// one for a list row (G4.2c1): the first ask starts loading it and
+    /// gives empty; once loaded, each ask loads it again through the bitmap
+    /// loader (blocking, from its cache) and gives its bytes; nil while it
+    /// loads, after it failed (tried once a session), or when that reload
+    /// fails.
     public func remoteIcon(_ uri: String) -> [UInt8]? {
         call {
             let js = try jni.newString(uri)
@@ -386,6 +420,21 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 1)
             a[0].l = jp
             return try jni.callStaticString(cls, midOgrDriverName, a)
+        }
+    }
+
+    /// Whether the Access database at `path` opens and `select * from
+    /// <table>` gives a row: the FalconView resolvers' check (G4.3); false
+    /// when the engine can't open it.
+    public func msAccessHasRows(path: String, table: String) -> Bool {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jt = try jni.newString(table)
+            defer { jni.deleteLocalRef(jt) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = jp; a[1].l = jt
+            return try jni.callStaticBool(cls, midMsAccessHasRows, a)
         }
     }
 
@@ -509,6 +558,84 @@ public final class EngineBridge {
         var a = [jvalue](repeating: jvalue(), count: 2)
         a[0].j = jlong(fid); a[1].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
         call { try jni.callStaticVoid(cls, midSetOverlayFeatureVisible, a) }
+    }
+
+    /// The feature under a surface pixel (G4.2c2, as 5.5's
+    /// FeatureDataStoreDeepMapItemQuery hit-tests a click) and its details,
+    /// as `FileOverlays.details` reads them; nil for none.
+    public func featureAt(x: Float, y: Float) -> [String]? {
+        var a = [jvalue](repeating: jvalue(), count: 2)
+        a[0].f = x; a[1].f = y
+        return call { try jni.callStaticStrings(cls, midFeatureAt, a) }
+    }
+
+    /// A feature's details by its GeoPackage (nil: the file overlays'
+    /// store) and id (G4.2c2); nil when gone.
+    public func featureDetails(geoPackage: String?, fid: Int64) -> [String]? {
+        call {
+            let js = try jni.newString(geoPackage ?? "")
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = js; a[1].j = jlong(fid)
+            return try jni.callStaticStrings(cls, midFeatureDetails, a)
+        }
+    }
+
+    /// A feature's label on the map (G4.2c2).
+    public func setFeatureLabelVisible(geoPackage: String?, fid: Int64, visible: Bool) {
+        call {
+            let js = try jni.newString(geoPackage ?? "")
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 3)
+            a[0].l = js; a[1].j = jlong(fid); a[2].z = jboolean(visible ? JNI_TRUE : JNI_FALSE)
+            try jni.callStaticVoid(cls, midSetFeatureLabelVisible, a)
+        }
+    }
+
+    /// Opens a style editor on the file overlays' store (G4.2c3): its id
+    /// and state (EngineBridge.featureEditOpen); empty when it can't open.
+    public func featureEditOpen(spec: [String]) -> [String] {
+        call {
+            let js = try jni.newStringArray(spec)
+            defer { jni.deleteLocalRef(js) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = js
+            return try jni.callStaticStrings(cls, midFeatureEditOpen, a) ?? []
+        }
+    }
+
+    /// A change in an open style editor (G4.2c3): its state after, empty
+    /// once it is closed.
+    public func featureEditChange(id: Int, what: String, value: String) -> [String] {
+        call {
+            let jw = try jni.newString(what)
+            defer { jni.deleteLocalRef(jw) }
+            let jv = try jni.newString(value)
+            defer { jni.deleteLocalRef(jv) }
+            var a = [jvalue](repeating: jvalue(), count: 3)
+            a[0].i = jint(id); a[1].l = jw; a[2].l = jv
+            return try jni.callStaticStrings(cls, midFeatureEditChange, a) ?? []
+        }
+    }
+
+    /// A style editor closed (G4.2c3); its changes still going finish.
+    public func featureEditClose(id: Int) {
+        var a = [jvalue](repeating: jvalue(), count: 1)
+        a[0].i = jint(id)
+        call { try jni.callStaticVoid(cls, midFeatureEditClose, a) }
+    }
+
+    /// One of 5.5's drawables by name as PNG bytes (G4.2c3,
+    /// EngineBridge.drawable), a nine-patch without its guides; nil for
+    /// one macTAK doesn't ship as a bitmap.
+    public func drawable(_ name: String) -> [UInt8]? {
+        call {
+            let jn = try jni.newString(name)
+            defer { jni.deleteLocalRef(jn) }
+            var a = [jvalue](repeating: jvalue(), count: 1)
+            a[0].l = jn
+            return try jni.callStaticBytes(cls, midDrawable, a)
+        }
     }
 
     /// A feature row's delete in the file overlays' store (G4.2c).

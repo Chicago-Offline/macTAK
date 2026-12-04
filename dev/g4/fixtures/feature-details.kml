@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- G4.2c2's details fixture (dev/g4/test/feature-details.sh): three
+     placemarks in San Francisco whose details differ in how 5.5 builds a
+     feature's Metadata HTML (FeatureDataStoreDeepMapItemQuery.
+     attributesToMetadata):
+
+       Pier    37.7962 N -122.4440   a description and a "depth" field:
+                                     the table of every attribute
+       Notice  37.7938 N -122.4460   an "html" field with no tags: the
+                                     field itself, its newlines <BR>
+       Fence   37.7956 N, a line     a field and a style: a line's details -->
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>feature-details</name>
+    <Style id="line"><LineStyle><color>ff0000ff</color><width>8</width></LineStyle></Style>
+    <Placemark>
+      <name>Pier</name>
+      <description>Fishing pier</description>
+      <ExtendedData><Data name="depth"><value>12</value></Data></ExtendedData>
+      <Point><coordinates>-122.4440,37.7962,0</coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>Notice</name>
+      <ExtendedData><Data name="html"><value>Closed
+till noon</value></Data></ExtendedData>
+      <Point><coordinates>-122.4460,37.7938,0</coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>Fence</name>
+      <styleUrl>#line</styleUrl>
+      <ExtendedData><Data name="owner"><value>Port</value></Data></ExtendedData>
+      <LineString><coordinates>-122.4462,37.7956,0 -122.4438,37.7956,0</coordinates></LineString>
+    </Placemark>
+  </Document>
+</kml>

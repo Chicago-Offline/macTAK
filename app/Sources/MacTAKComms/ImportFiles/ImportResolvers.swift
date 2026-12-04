@@ -58,9 +58,18 @@ public final class ImportResolvers: @unchecked Sendable {
     /// The engine's ogr.Open, for the KMZ resolver's last check (G4.2a);
     /// with none, no KMZ matches.
     public var ogrDriverName: ImportKMZResolver.OGRDriverName?
+    /// The engine's Access query, for the DRW and LPT resolvers (G4.3);
+    /// with none, neither matches.
+    public var msAccessHasRows: MsAccessHasRows?
     /// Toast.LENGTH_LONG, for the callbacks' toasts (GPXRouteCallback);
     /// called on the sorting thread.
     public var toast: (@Sendable (String) -> Void)?
+    /// NotificationUtil's post, for DTEDZCallback's notices (G4.4a);
+    /// called on the sorting thread.
+    public var notice: DTEDZCallback.Notice?
+
+    /// 5.5's FileSystemUtils.DTED_DIRECTORY.
+    public static let dtedDirectory = "DTED"
 
     public init(atakDir: URL, importers: ImporterManager,
                 registry: ImportResolverCallbackRegistry = ImportResolverCallbackRegistry()) {
@@ -71,6 +80,10 @@ public final class ImportResolvers: @unchecked Sendable {
         registry.register(ImportGPXResolver.self, .init(fileSorted: [GPXRouteCallback { [weak self] text in
             self?.toast?(text)
         }]))
+        let dtedz = DTEDZCallback(dtedDir: atakDir.appendingPathComponent(Self.dtedDirectory, isDirectory: true)) {
+            [weak self] id, title, message, tone in self?.notice?(id, title, message, tone)
+        }
+        registry.register(ImportDTEDZResolver.self, .init(beginImport: [dtedz], fileSorted: [dtedz]))
     }
 
     /// GetKernelSorters: the ported resolvers in 5.5's order, initialised.
@@ -78,14 +91,21 @@ public final class ImportResolvers: @unchecked Sendable {
     /// FlagKMZStrictMode). Clean them up (`cleanup`) when done.
     public func kernelSorters(kmzStrict: Bool = false) -> [ImportResolver] {
         let overlays = atakDir.appendingPathComponent(SpatialDbContentSource.overlaysDirectory, isDirectory: true)
+        let dted = atakDir.appendingPathComponent(Self.dtedDirectory, isDirectory: true)
         var sorters: [ImportResolver] = [
             ImportKMLResolver(displayName: "KML File", destinationDir: overlays),
+            ImportDRWResolver(displayName: "DRW File", destinationDir: overlays, msAccessHasRows: msAccessHasRows),
+            ImportDTEDResolver(displayName: "DTED Cell", destinationDir: dted),
+            ImportDTEDZv1Resolver(displayName: "Zipped DTED directories", destinationDir: dted),
+            ImportDTEDZv2Resolver(displayName: "Zipped DTED directories", destinationDir: dted),
             ImportGeoJsonResolver(displayName: "GeoJSON", destinationDir: overlays),
             ImportGeoJsonZResolver(displayName: "Zipped GeoJSON", destinationDir: overlays),
             ImportGMLResolver(displayName: "GML", destinationDir: overlays),
             ImportGMLZResolver(displayName: "Zipped GML", destinationDir: overlays),
             ImportGPXResolver(displayName: "GPX File", destinationDir: overlays),
             ImportGPXRouteResolver(displayName: "GPX File", destinationDir: overlays),
+            // 5.5 names it with R.string.gpx_file
+            ImportLPTResolver(displayName: "GPX File", destinationDir: overlays, msAccessHasRows: msAccessHasRows),
             ImportSHPResolver(displayName: "Shapefile", destinationDir: overlays),
             ImportSHPZResolver(displayName: "Zipped Shapefile", destinationDir: overlays),
         ]

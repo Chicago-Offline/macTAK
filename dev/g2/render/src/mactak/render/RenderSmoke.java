@@ -122,6 +122,25 @@ public final class RenderSmoke {
       + "                a feature row's eye; repeatable)\n"
       + "  --delete-feature NAME  with --remove-overlay's check, delete the feature named NAME from\n"
       + "                the store (G4.2c; repeatable)\n"
+      + "  --hit-feature LAT,LON  print the feature a click on that point's pixel picks and its\n"
+      + "                details (G4.2c2: \"render-smoke: hit\" and \"render-smoke: html\"; repeatable)\n"
+      + "  --metadata-entry FILE URL  print what a feature of FILE's Metadata tab gets for URL\n"
+      + "                (G4.2c2, 5.5's shouldInterceptRequest; repeatable)\n"
+      + "  --expect-terrain  with --atak-dir, the terrain must be drawn under the rays, as\n"
+      + "                with --elevation (G4.4a: the ATAK directory's DTED/)\n"
+      + "  --add-dted FILE REL  with --atak-dir, copy FILE to DTED/REL once the map has settled,\n"
+      + "                as an import does; the run then waits (up to 40 s more) for the DTED\n"
+      + "                watcher to report it and the terrain (G4.4a; repeatable)\n"
+      + "  --access-rows FILE TABLE  print whether the Access database FILE has a row in TABLE,\n"
+      + "                as the DRW and LPT resolvers ask (G4.3, EngineBridge.msAccessHasRows;\n"
+      + "                repeatable)\n"
+      + "  --edit KIND TARGET WHAT VALUE  open the style editor (G4.2c3) on a feature (KIND\n"
+      + "                feature, TARGET its name), a row's edit button (row, FILE:FOLDER/FOLDER)\n"
+      + "                or a content source's list (type, its type), print its state, make\n"
+      + "                the change (WHAT thickness 0-100, opacity 0-255, color AARRGGBB, icon\n"
+      + "                URI), wait for the store, render, print the state and check\n"
+      + "                --expect-edited-run (repeatable; \"render-smoke: edit\")\n"
+      + "  --expect-edited-run SPEC  as --expect-run, checked after the --edit changes\n"
       + "  --expect-ground LAT,LON  a click on that point's pixel must come back as that\n"
       + "                point, within a pixel (G3.8b, MapPick; repeatable)\n"
       + "  --expect-marker LAT,LON,UID  a click beside that point must pick marker UID\n"
@@ -194,6 +213,8 @@ public final class RenderSmoke {
         final java.util.List<String> hides = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> hiddenRuns = new java.util.ArrayList<>();
         String atakDir = null;
+        boolean expectTerrain = false;
+        final java.util.List<String[]> dtedAdds = new java.util.ArrayList<>();
         final java.util.List<String> overlayAdds = new java.util.ArrayList<>();
         final java.util.List<File> overlayRemoves = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> removedRuns = new java.util.ArrayList<>();
@@ -206,6 +227,11 @@ public final class RenderSmoke {
         final java.util.List<String> featureFinds = new java.util.ArrayList<>();
         final java.util.List<String> featureHides = new java.util.ArrayList<>();
         final java.util.List<String> featureDeletes = new java.util.ArrayList<>();
+        final java.util.List<double[]> featureHits = new java.util.ArrayList<>();
+        final java.util.List<String[]> metadataEntries = new java.util.ArrayList<>();
+        final java.util.List<String[]> accessRows = new java.util.ArrayList<>();
+        final java.util.List<String[]> featureEdits = new java.util.ArrayList<>();
+        final java.util.List<RunExpectation> editedRuns = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
         final java.util.List<File> elevations = new java.util.ArrayList<>();
         final java.util.List<ElevationChecks.Height> heights = new java.util.ArrayList<>();
@@ -242,6 +268,8 @@ public final class RenderSmoke {
                     case "--hide": hides.add(args[++i]); break;
                     case "--expect-hidden-run": hiddenRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--atak-dir": atakDir = args[++i]; break;
+                    case "--expect-terrain": expectTerrain = true; break;
+                    case "--add-dted": dtedAdds.add(new String[] {args[++i], args[++i]}); break;
                     case "--add-overlay": overlayAdds.add(args[++i]); break;
                     case "--remove-overlay": overlayRemoves.add(new File(args[++i])); break;
                     case "--expect-removed-run": removedRuns.add(RunExpectation.parse(args[++i])); break;
@@ -255,6 +283,11 @@ public final class RenderSmoke {
                     case "--find-features": featureFinds.add(args[++i]); break;
                     case "--hide-feature": featureHides.add(args[++i]); break;
                     case "--delete-feature": featureDeletes.add(args[++i]); break;
+                    case "--hit-feature": featureHits.add(parseLatLon(args[++i])); break;
+                    case "--metadata-entry": metadataEntries.add(new String[] {args[++i], args[++i]}); break;
+                    case "--access-rows": accessRows.add(new String[] {args[++i], args[++i]}); break;
+                    case "--edit": featureEdits.add(new String[] {args[++i], args[++i], args[++i], args[++i]}); break;
+                    case "--expect-edited-run": editedRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
                     case "--expect-marker": picks.add(PickExpectation.parseMarker(args[++i])); break;
                     case "--elevation": elevations.add(new File(args[++i])); break;
@@ -386,6 +419,13 @@ public final class RenderSmoke {
             attached.add(ElevationSources.attach(e));
             System.out.println("render-smoke: elevation " + e.getName() + " attached");
         }
+        // G4.4a: the ATAK directory's DTED/, as the app serves it
+        if ((expectTerrain || !dtedAdds.isEmpty()) && atakDir == null) {
+            System.err.println("render-smoke: --expect-terrain and --add-dted need --atak-dir");
+            System.exit(2);
+        }
+        final AtakDted atakDted = atakDir == null ? null : new AtakDted(new File(atakDir));
+        final boolean terrainExpected = !attached.isEmpty() || expectTerrain;
         Globe globe = new Globe();
         GLMapView view = new GLMapView(ctx, globe, 0, 0, w, h);
         ctx.setGLMapView(view);
@@ -440,6 +480,7 @@ public final class RenderSmoke {
         boolean overlaysHeld = false;
         if (atakDir != null) {
             RemoteIcons.useCache(new File(atakDir));
+            DrawableIcons.register(ctx);
             overlays = new OverlayStore(new File(atakDir));
             globe.addLayer(overlays.layer());
             // the content gate wants pixels only from a file that is shown (G4.1c)
@@ -536,15 +577,24 @@ public final class RenderSmoke {
         // elevation is content too: the terrain renderer loads its tiles asynchronously
         // and so are markers: their icons load on the engine's loader threads
         final boolean hasOverlays = overlaysHeld || !overlayAdds.isEmpty() || !geoPackageImports.isEmpty();
-        boolean hasContent = !layers.isEmpty() || !basemaps.isEmpty() || !attached.isEmpty() || !markerSpecs.isEmpty()
+        boolean hasContent = !layers.isEmpty() || !basemaps.isEmpty() || terrainExpected || !markerSpecs.isEmpty()
                 || !lineSpecs.isEmpty() || !polylineSpecs.isEmpty() || hasOverlays;
         boolean overlaysAdded = true;
         long deadline = System.currentTimeMillis() + (hasContent ? settleMs : 0);
-        long cap = System.currentTimeMillis() + (hasContent ? Math.max(settleMs * 5, 15000) : 0);
+        // the DTED watcher scans every 10 s and stays quiet on its first scan
+        long cap = System.currentTimeMillis() + (hasContent ? Math.max(settleMs * 5, 15000) : 0)
+                + (dtedAdds.isEmpty() ? 0 : settleMs + 40000);
+        boolean dtedCopied = dtedAdds.isEmpty();
         boolean contentSeen = !hasContent;
         for (int i = 0; i < frames || System.currentTimeMillis() < deadline
                 || (!contentSeen && System.currentTimeMillis() < cap); i++) {
             ctx.pump();
+            // --add-dted: an import lands once the map has settled without it,
+            // so the terrain already holds flat tiles there
+            if (!dtedCopied && System.currentTimeMillis() >= deadline) {
+                for (String[] add : dtedAdds) copyDted(new File(add[0]), new File(new File(atakDir, AtakDted.DIRECTORY), add[1]));
+                dtedCopied = true;
+            }
             if (resizeW > 0 && rendered == 1) {       // mid-run resize (M3.1)
                 if (windowMode) {
                     // The host resizes its layer first, the way a user drag
@@ -614,7 +664,8 @@ public final class RenderSmoke {
                 if (rendered % 4 == 0)      // poll: has the async content landed?
                     contentSeen = NativeEgl.readPixels(px) && countNonClear(px, w, h)
                             >= ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty())
-                            && (attached.isEmpty() || ElevationChecks.terrainUnderRays(view, w, h));
+                            && (!terrainExpected || ElevationChecks.terrainUnderRays(view, w, h))
+                            && (dtedAdds.isEmpty() || atakDted.changes() > 0);
                 try { Thread.sleep(16); } catch (InterruptedException e) { break; }
             }
             if (windowMode) {
@@ -650,10 +701,19 @@ public final class RenderSmoke {
         boolean picksHold = true;
         for (PickExpectation p : picks)
             picksHold &= p.check(scene, markers);
+        if (!featureHits.isEmpty()) {
+            final FeatureHits hits = new FeatureHits(overlays, geoPackages);
+            for (double[] at : featureHits) printHit(view, ctx, scene, hits, at[0], at[1]);
+        }
+        for (String[] e : metadataEntries) printMetadataEntry(e[0], e[1]);
+        for (String[] q : accessRows) printAccessRows(q[0], q[1]);
         boolean heightsHold = true;
         for (ElevationChecks.Height e : heights)
             heightsHold &= e.check();
-        final boolean terrainHolds = attached.isEmpty() || ElevationChecks.terrainDrawn(view, w, h);
+        final boolean terrainHolds = !terrainExpected || ElevationChecks.terrainDrawn(view, w, h);
+        final boolean dtedReported = dtedAdds.isEmpty() || atakDted.changes() > 0;
+        if (atakDted != null)
+            System.out.println("render-smoke: DTED watcher reported " + atakDted.changes() + " change(s)");
 
         // --hide: the items leave the map, then come back as they were
         boolean hideHolds = true;
@@ -712,6 +772,16 @@ public final class RenderSmoke {
                 overlayHideHolds &= r.check(view, px, w, h);
         }
 
+        // --edit: the style editor's changes, written to the store
+        boolean editHolds = true;
+        if (!featureEdits.isEmpty() && overlays != null) {
+            for (String[] e : featureEdits) editHolds &= edit(overlays, e);
+            glErrors += renderFor(ctx, view, frames, settleMs);
+            readOk &= NativeEgl.readPixels(px);
+            for (RunExpectation r : editedRuns)
+                editHolds &= r.check(view, px, w, h);
+        }
+
         if (out != null) {
             try {
                 if (out.toLowerCase().endsWith(".png")) writePng(out, px, w, h); else writePpm(out, px, w, h);
@@ -724,6 +794,7 @@ public final class RenderSmoke {
         globe.dispose();
         // before exit, or C++ static teardown crashes (ElevationSources.detach, G2 trap #73)
         for (com.atakmap.map.elevation.ElevationSource e : attached) ElevationSources.detach(e);
+        if (atakDted != null) atakDted.close();
         if (store != null) store.close();
         if (overlays != null) overlays.dispose();
         if (geoPackages != null) geoPackages.dispose();
@@ -744,7 +815,7 @@ public final class RenderSmoke {
         final long required = ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty());
         boolean pass = readOk && glErrors == 0 && sentinel == 0 && resizeSeen
                 && content >= required && windowOk && expectationsHold && picksHold && heightsHold && terrainHolds
-                && hideHolds && overlaysAdded && removeHolds && overlayHideHolds;
+                && dtedReported                && hideHolds && overlaysAdded && removeHolds && overlayHideHolds && editHolds;
         if (content < required)
             System.err.println("render-smoke: FAIL: " + ContentGate.failure(content, required, w, h, !basemaps.isEmpty()));
         if (!expectationsHold)
@@ -757,14 +828,30 @@ public final class RenderSmoke {
             System.err.println("render-smoke: FAIL: a removed overlay's pixels are still there (--remove-overlay)");
         if (!overlayHideHolds)
             System.err.println("render-smoke: FAIL: an overlay's pixels don't match its visibility (--hide-overlay)");
+        if (!editHolds)
+            System.err.println("render-smoke: FAIL: an edit didn't open, or its pixels are wrong (--edit)");
         if (!picksHold)
             System.err.println("render-smoke: FAIL: a click came back as the wrong place or marker (--expect-ground, --expect-marker)");
         if (!heightsHold)
             System.err.println("render-smoke: FAIL: a height at a known point is wrong (--expect-height)");
+        if (!dtedReported)
+            System.err.println("render-smoke: FAIL: the DTED watcher never reported the added cells (--add-dted)");
         if (!terrainHolds)
             System.err.println("render-smoke: FAIL: the terrain renderer did not draw the elevation (ray casts missed the terrain mesh)");
         System.out.println(pass ? "render-smoke: PASS" : "render-smoke: FAIL");
         System.exit(pass ? 0 : 1);
+    }
+
+    /** {@code --add-dted}: FILE copied to its place under DTED/, its directories made. */
+    private static void copyDted(File from, File to) {
+        try {
+            java.nio.file.Files.createDirectories(to.toPath().getParent());
+            java.nio.file.Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            System.out.println("render-smoke: DTED " + from.getName() + " added as " + to);
+        } catch (java.io.IOException e) {
+            System.err.println("render-smoke: can't add DTED " + from + ": " + e);
+            System.exit(2);
+        }
     }
 
     /** The store's files by name and type, for the log: "line.kml (kml)", or "nothing". */
@@ -830,6 +917,60 @@ public final class RenderSmoke {
         }
     }
 
+    /** "LAT,LON" as two doubles. */
+    private static double[] parseLatLon(String spec) {
+        final String[] p = spec.split(",");
+        if (p.length != 2) throw new IllegalArgumentException("want LAT,LON: " + spec);
+        return new double[] {Double.parseDouble(p[0].trim()), Double.parseDouble(p[1].trim())};
+    }
+
+    /**
+     * {@code --hit-feature}: the feature a click on (lat, lon)'s pixel picks
+     * (FeatureHits, as WindowApp.featureAt): "render-smoke: hit LAT,LON:
+     * NAME (STORE) title T, set S, file F, editable 0|1", then
+     * "render-smoke: html ..." on one line; or "... none".
+     */
+    private static void printHit(GLMapView view, EglRenderContext ctx, com.atakmap.map.MapSceneModel scene,
+                                 FeatureHits hits, double lat, double lon) {
+        final GeoPoint geo = new GeoPoint(lat, lon);
+        final android.graphics.PointF at = scene.forward(geo, (android.graphics.PointF) null);
+        final FeatureHits.Hit hit = at == null ? null
+                : hits.top(view, ctx, at.x, at.y, geo);
+        final String[] d = hit == null ? null : hits.details(hit);
+        final String where = "render-smoke: hit " + lat + "," + lon + ": ";
+        if (d == null) {
+            System.out.println(where + "none");
+            return;
+        }
+        final int m = 2 + FeatureSetRoots.CHILD_FIELDS;
+        System.out.println(where + d[3] + " (" + d[0] + ") title " + d[m] + ", set " + d[m + 3] + ", file "
+                + (d[m + 4].isEmpty() ? "-" : new File(d[m + 4]).getName()) + ", editable " + d[m + 5]);
+        System.out.println("render-smoke: html " + d[m + 1].replace("\n", "\\n"));
+    }
+
+    /**
+     * {@code --metadata-entry FILE URL}: what a feature's Metadata tab gets
+     * for a request (EngineBridge.metadataEntry, 5.5's
+     * shouldInterceptRequest): "render-smoke: metadata-entry NAME URL: N
+     * bytes", or "... none" when the web view loads the app's asset instead.
+     */
+    private static void printMetadataEntry(String file, String url) {
+        final byte[] bytes = mactak.engine.EngineBridge.metadataEntry(file, url);
+        System.out.println("render-smoke: metadata-entry " + new File(file).getName() + " " + url + ": "
+                + (bytes == null ? "none" : bytes.length + " bytes"));
+    }
+
+    /**
+     * {@code --access-rows FILE TABLE}: the DRW and LPT resolvers' check
+     * (EngineBridge.msAccessHasRows): "render-smoke: access-rows NAME TABLE:
+     * yes" or "... no".
+     */
+    private static void printAccessRows(String file, String table) {
+        final boolean rows = mactak.engine.EngineBridge.msAccessHasRows(file, table);
+        System.out.println("render-smoke: access-rows " + new File(file).getName() + " " + table + ": "
+                + (rows ? "yes" : "no"));
+    }
+
     /** The names of the feature rows {@code r}, in order: "a, b", or "none". */
     private static String names(String[] r) {
         final java.util.List<String> out = new java.util.ArrayList<>();
@@ -839,6 +980,67 @@ public final class RenderSmoke {
     }
 
     /** The ids of the store's features named exactly {@code name}. */
+    /**
+     * {@code --edit KIND TARGET WHAT VALUE}: opens the editor as the app
+     * does ({@link OverlayStore#editRequests}), prints its state, makes the
+     * change and waits for it to reach the store, then prints the state
+     * again: "render-smoke: edit TARGET: flags F button B icon U thickness T
+     * opacity O palette P", or "... can't open". False when it can't.
+     */
+    private static boolean edit(OverlayStore o, String[] e) {
+        final String kind = e[0], target = e[1], what = e[2], value = e[3];
+        final java.util.List<String> spec = new java.util.ArrayList<>();
+        switch (kind) {
+            case "feature":
+                for (long fid : featureIds(o, target)) { spec.add("feature"); spec.add(Long.toString(fid)); }
+                break;
+            case "row": {
+                final int colon = target.lastIndexOf(':');
+                final String[] trail = target.substring(colon + 1).split("/");
+                spec.add("row");
+                spec.add(target.substring(0, colon));
+                spec.add(Integer.toString(trail.length));
+                java.util.Collections.addAll(spec, trail);
+                break;
+            }
+            case "type": spec.add("type"); spec.add(target); break;
+            default: throw new IllegalArgumentException("--edit: unknown kind " + kind);
+        }
+        final String name = new File(target).getName();
+        final java.util.List<FeatureEdits.Request> requests = o.editRequests(spec.toArray(new String[0]));
+        final java.util.concurrent.Semaphore written = new java.util.concurrent.Semaphore(0);
+        final FeatureEdits.Session s = requests == null ? null : FeatureEdits.Session.open(requests, written::release);
+        if (s == null) {
+            System.out.println("render-smoke: edit " + name + ": can't open");
+            return false;
+        }
+        System.out.println("render-smoke: edit " + name + ": " + describeEdit(s.state()));
+        switch (what) {
+            case "thickness": s.thickness(Integer.parseInt(value)); break;
+            case "opacity": s.opacity(Integer.parseInt(value)); break;
+            case "color": s.color(Integer.parseUnsignedInt(value, 16)); break;
+            case "icon": s.icon(value); break;
+            default: throw new IllegalArgumentException("--edit: unknown change " + what);
+        }
+        boolean done;
+        try {
+            done = written.tryAcquire(30, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            done = false;
+        }
+        s.close();
+        System.out.println("render-smoke: edit " + name + " " + what + " " + value + (done ? "" : " (not written)")
+                + ": " + describeEdit(s.state()));
+        return done;
+    }
+
+    private static String describeEdit(String[] st) {
+        return "flags " + st[0] + " button " + Integer.toHexString(Integer.parseUnsignedInt(st[1]))
+                + " icon " + (st[2].isEmpty() ? "-" : st[2]) + " thickness " + st[3] + " opacity " + st[4]
+                + " palette " + Integer.toHexString(Integer.parseUnsignedInt(st[5]));
+    }
+
     private static java.util.List<Long> featureIds(OverlayStore o, String name) {
         final String[] r = o.find(null, name, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
         final java.util.List<Long> ids = new java.util.ArrayList<>();

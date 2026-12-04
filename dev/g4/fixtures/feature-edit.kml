@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- G4.2c3's style editor fixture (dev/g4/test/feature-edit.sh), in San
+     Francisco: lines in nested folders, as overlay-folders.kml, a filled
+     polygon and a pin, so each of the editor's controls has something to
+     change:
+
+       Pins            Pin         37.7962 N   a point: Image and Color
+       Roads           Red road    37.7956 N   2 px wide: Line Thickness
+         Trails        Blue trail  37.7950 N   8 px wide
+                       Green path  37.7944 N   8 px wide
+       Yards           Yard        37.7932-37.7938 N, a white fill at
+                                   half opacity: Opacity
+
+     KML colours are aabbggrr. -->
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>feature-edit</name>
+    <Style id="red"><LineStyle><color>ff0000ff</color><width>2</width></LineStyle></Style>
+    <Style id="blue"><LineStyle><color>ffff0000</color><width>8</width></LineStyle></Style>
+    <Style id="green"><LineStyle><color>ff00ff00</color><width>8</width></LineStyle></Style>
+    <Style id="yard">
+      <LineStyle><color>ffffffff</color><width>2</width></LineStyle>
+      <PolyStyle><color>80ffffff</color></PolyStyle>
+    </Style>
+    <Folder>
+      <name>Pins</name>
+      <Placemark>
+        <name>Pin</name>
+        <Point><coordinates>-122.4450,37.7962,0</coordinates></Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>Roads</name>
+      <Placemark>
+        <name>Red road</name>
+        <styleUrl>#red</styleUrl>
+        <LineString><coordinates>-122.4462,37.7956,0 -122.4438,37.7956,0</coordinates></LineString>
+      </Placemark>
+      <Folder>
+        <name>Trails</name>
+        <Placemark>
+          <name>Blue trail</name>
+          <styleUrl>#blue</styleUrl>
+          <LineString><coordinates>-122.4462,37.7950,0 -122.4438,37.7950,0</coordinates></LineString>
+        </Placemark>
+        <Placemark>
+          <name>Green path</name>
+          <styleUrl>#green</styleUrl>
+          <LineString><coordinates>-122.4462,37.7944,0 -122.4438,37.7944,0</coordinates></LineString>
+        </Placemark>
+      </Folder>
+    </Folder>
+    <Folder>
+      <name>Yards</name>
+      <Placemark>
+        <name>Yard</name>
+        <styleUrl>#yard</styleUrl>
+        <Polygon><outerBoundaryIs><LinearRing><coordinates>
+          -122.4458,37.7932,0 -122.4442,37.7932,0 -122.4442,37.7938,0 -122.4458,37.7938,0 -122.4458,37.7932,0
+        </coordinates></LinearRing></outerBoundaryIs></Polygon>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>

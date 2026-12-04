@@ -39,8 +39,9 @@ import java.util.concurrent.TimeUnit;
  * the APK's {@code dbs/iconcache.sqlite} (Google Earth's 100 KML icons,
  * there offline). The map's own icons go through the same loader.
  *
- * <p>One difference: 5.5 loads a loaded icon again through the loader on
- * each bind; this keeps its bytes.
+ * <p>As 5.5, only the status is kept: a loaded icon is loaded again through
+ * the loader each time a row asks (its cache answers, for an icon under 128
+ * pixels).
  */
 public final class RemoteIcons {
     /** {@code GLMapComponent.initializeIconCacheDB}'s file, under the ATAK directory. */
@@ -52,9 +53,10 @@ public final class RemoteIcons {
 
     /** {@code _remoteIconExecutor}. */
     private static final ExecutorService executor = executor();
-    /** {@code _remoteIconLoadStatus}: a URI's bytes once loaded, {@link #LOADING}, or absent when failed. */
-    private static final Map<String, byte[]> loaded = new ConcurrentHashMap<>();
-    private static final Map<String, Boolean> failed = new ConcurrentHashMap<>();
+    /** {@code ICON_LOADED}, {@code ICON_LOADING}, and the status a failed load leaves. */
+    private static final int LOADED = 1, LOADING_STATUS = 0, FAILED = -1;
+    /** {@code _remoteIconLoadStatus}: each URI asked for, by its status. */
+    private static final Map<String, Integer> status = new ConcurrentHashMap<>();
 
     private RemoteIcons() { }
 
@@ -83,24 +85,20 @@ public final class RemoteIcons {
     }
 
     /**
-     * The icon at {@code uri} as PNG bytes, without waiting: the bytes once
-     * loaded; an empty array while it loads (the first ask starts it); null
-     * when it couldn't be loaded, or isn't an http/https URI.
+     * The icon at {@code uri} as PNG bytes, as setIcon's http case sets it on
+     * a row: the first ask starts loading it in the background and gives an
+     * empty array; once loaded, each ask loads it again through the loader
+     * (blocking) and gives its bytes, or null when that fails; null while it
+     * loads, after it failed, or when it isn't an http/https URI.
      */
     public static byte[] icon(RenderContext ctx, String uri) {
-        if (!isRemote(uri) || ctx == null || failed.containsKey(uri)) return null;
-        final byte[] known = loaded.putIfAbsent(uri, LOADING);
-        if (known != null) return known;
-        executor.execute(() -> {
-            final byte[] bytes = load(ctx, uri);
-            if (bytes == null) {
-                failed.put(uri, Boolean.TRUE);
-                loaded.remove(uri);
-            } else {
-                loaded.put(uri, bytes);
-            }
-        });
-        return LOADING;
+        if (!isRemote(uri) || ctx == null) return null;
+        final Integer known = status.putIfAbsent(uri, LOADING_STATUS);
+        if (known == null) {
+            executor.execute(() -> status.put(uri, load(ctx, uri) != null ? LOADED : FAILED));
+            return LOADING;
+        }
+        return known == LOADED ? load(ctx, uri) : null;
     }
 
     /** bitmapLoaderLoadIcon: the map's bitmap loader's bitmap for {@code uri}, as PNG; null for none. Blocks. */

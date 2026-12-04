@@ -96,6 +96,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- DTED imports (G4.4a), as ATAK 5.5 takes it. A DTED cell (`.dt0`–`.dt3`)
+  is moved into the app's `DTED/` folder under the name its header gives
+  (`w123/n37.dt1`), and zipped DTED (`.zip`, `.dpk`) is unpacked there
+  under 5.5's names, with "Importing DTED" and "DTED Import Completed"
+  notices. The map now serves `DTED/` as 5.5 does: heights over a new cell
+  answer at once, and the terrain is rebuilt over it within about 10 s,
+  without a relaunch. As in 5.5, the Import Manager offers zipped DTED but
+  not single cells, and an imported cell is moved, not copied.
+- FalconView drawing (`.drw`) and local points (`.lpt`) files import
+  (G4.3), as ATAK 5.5's `ImportDRWResolver` and `ImportLPTResolver` take
+  them: an Access database whose `Main` or `Points` table has a row is
+  sorted into `overlays/` and drawn by the engine's FalconView reader.
+  Lines, shapes and fills keep FalconView's colours, and local points use
+  5.5's FalconView icons (`lpticons`, "blue local" when a point names
+  none). Their Overlay Manager lists take 5.5's DRW and LPT icons. As in
+  5.5, the LPT resolver is named "GPX File", a name the Import Manager
+  shows only when it asks which of several matching resolvers to use.
+- A file overlay's features can be restyled (G4.2c3) with ATAK 5.5's
+  style editor: colour, line thickness, fill opacity and a point's image
+  (5.5's Markers, Mission and Spot Map icons). It opens from the details'
+  edit button, from a folder's or a feature's edit button in the Overlay
+  Manager (up to 500 features), and from Multi-Select's new Edit Features,
+  which edits every checked list, folder and feature. Each change goes to
+  every feature at once, the map redraws them, and they are kept across a
+  relaunch. As in 5.5:
+  - the details' edit button always looks in the file overlays' store, so
+    for a GeoPackage's feature it changes nothing (or a file overlay's
+    feature with the same id);
+  - a folder with features of its own edits only those, not its
+    sub-folders';
+  - a Spot Map icon draws as a plain dot, with no icon in its row.
+- A click on a file overlay's or a GeoPackage's feature opens its details
+  (G4.2c2), as ATAK 5.5's feature drop-down does: a Metadata tab with the
+  feature's HTML (or a table of its fields) and a Details tab with its name,
+  location and remarks. A right-click opens 5.5's feature menu: Details,
+  Range & Bearing from Here, Hide, and Labels for a line or a shape. A
+  feature's row in the Overlay Manager opens its details too.
 - File Overlays rows open (G4.2c1), as ATAK 5.5's Overlay Manager opens
   them: a row lists the folders below it, then its features by name (or
   by distance, under 2,000 of them), each with its style's icon in its
@@ -122,6 +159,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Multi-Select in the Overlay Manager first asks for the action, as ATAK
+  5.5's "Choose Multi-Select Action" does: Edit Features (G4.2c3) or
+  Delete.
+- Feature clicks, the Metadata tab and web icons now behave as in ATAK
+  5.5 (G4.2c1, G4.2c2), where they had differed:
+  - A click's hit test runs 5.5's order. The file overlays and the
+    GeoPackages are tried in an order fixed for a launch (5.5's
+    `IdentityHashMap`), every GeoPackage is asked, and the hits sort by
+    z-order, then the newest map item. Before, the GeoPackage drawn on top
+    always won.
+  - The Metadata tab answers a request from the feature's file as
+    text/html, read whole (there was a 4 MB cap). A plain KML, or a
+    missing entry, falls back to the app's own asset at that path, as
+    Android's WebView loads `file:///android_asset/`.
+  - A KMZ's icons are read whole too (the same 4 MB cap is gone).
+  - A web icon keeps only its status. Once loaded, it's loaded again
+    through the bitmap loader on each draw, and its row isn't redrawn
+    when it arrives.
 - The app's map no longer opens on a bundled vector layer (G4.1a): its
   overlays are the files in its ATAK directory's `overlays/` and store,
   as in 5.5. `app/bundle.sh` drops `--layer` and the San Francisco
@@ -211,6 +266,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Unchecking a row under a checked list in the Overlay Manager's
+  Multi-Select left the whole list checked, so Delete took all of it; the
+  list now unchecks and its other rows stay checked, as in ATAK 5.5.
 - The engine's SQLite errors are now `android.database.sqlite.SQLiteException`
   on the desktop, as on Android (#295). `DatabaseImpl` wraps every failed
   native call in one, and the android-port transplant's copy threw

@@ -32,7 +32,8 @@ public struct SpatialDbContentSource: Sendable, Equatable {
     public let groupName: String
     /// getContentType.
     public let contentType: String
-    /// getIconPath: an asset:// URI, or nil where 5.5 takes an Android resource.
+    /// getIconPath: an asset:// URI, an Android drawable's (OverlayTree.drawable),
+    /// or nil for one macTAK doesn't ship yet.
     public let iconPath: String?
     /// getFileMimeType.
     public let fileMimeType: String
@@ -110,12 +111,14 @@ public struct SpatialDbContentSource: Sendable, Equatable {
         type: "GeoJSON", groupName: "GeoJSON", contentType: "GeoJSON", iconPath: "asset://icons/esri.png",
         fileMimeType: "application/octet-stream",
         extensions: [".geojson"], zipEntryExtension: ".geojson", provider: "ogr", zipProvider: "geojson-zipped")
-    // FalconView's icons are Android resources (ic_falconview_lpt/drw): G4.3 brings them
+    // FalconViewSpatialDb's icons are Android resources (G4.3)
     public static let lpt = SpatialDbContentSource(
-        type: "lpt", groupName: "LPT", contentType: "LPT", iconPath: nil, fileMimeType: "application/x-msaccess",
+        type: "lpt", groupName: "LPT", contentType: "LPT", iconPath: OverlayTree.drawable("ic_falconview_lpt"),
+        fileMimeType: "application/x-msaccess",
         extensions: [".lpt"], zipEntryExtension: nil, provider: "falconview", zipProvider: nil)
     public static let drw = SpatialDbContentSource(
-        type: "drw", groupName: "DRW", contentType: "DRW", iconPath: nil, fileMimeType: "application/x-msaccess",
+        type: "drw", groupName: "DRW", contentType: "DRW", iconPath: OverlayTree.drawable("ic_falconview_drw"),
+        fileMimeType: "application/x-msaccess",
         extensions: [".drw"], zipEntryExtension: nil, provider: "falconview", zipProvider: nil)
     // MvtSpatialDb's icon is an Android resource (ic_mvt): G4.4b brings it
     public static let mvt = SpatialDbContentSource(

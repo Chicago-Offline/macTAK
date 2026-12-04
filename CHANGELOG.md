@@ -263,6 +263,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   every start-while-another-runs pair, each tool's click, a route's
   point as the ground, and the click with no tool running. Behaviour is
   unchanged.
+- 5.5's mesh encryption key (`networkMeshKey` → commo's `setCryptoKeys`)
+  is a G5 item in `docs/roadmap.md`, to be in place before the product
+  ships (owner, 2026-12-03; #310). Until then mesh traffic is sent in the
+  clear, and `docs/atak-feature-coverage.md`'s Mesh row says so (#311).
+- The gdal pin moves to 3.13.3_8 (`Brewfile.lock.json`, #313), Homebrew's
+  rebuild of the same 3.13.3. It had turned the supply-chain
+  workflow's freshness check red on every PR. Homebrew's GDAL is only the
+  network canaries' control and the fixture scripts' tool; both canaries
+  (`make test-gdal-network`, `dev/g2/render/test/gdal-network.sh`) pass
+  on it.
 
 ### Fixed
 

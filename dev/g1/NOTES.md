@@ -3039,6 +3039,20 @@ the canary.
   on. It now logs only when the handshake negotiated TLS 1.2
   (`SSL_version(ssl) < TLS1_3_VERSION`), and the TLS 1.3 legacy legs check
   that the line is absent.
+- **The render side compiles `HeadlessCLI` too, against 5.5's commo
+  API.** `dev/g2/render/env.sh` javacs `dev/g1/headless/src` for the
+  `--layer` option. On its classpath, `com.atakmap.commoncommo.Commo`
+  came only from `android-port-3.1.0-g55.jar`, which carries 5.5's
+  unpatched commo API. CI's render job failed at `make test-gdal-projection`:
+  "HeadlessCLI.java:343: error: no suitable method found for
+  addStreamingInterface(...,boolean)". `env.sh` now compiles that pass
+  with `native-dist/jcommoncommo.jar` ahead of the kernel jars, as
+  `atak-headless` does, and stops if the jar is missing. The jar stays
+  off `CP`, so `app/bundle.sh` doesn't ship it. Without the change the
+  dev Mac reproduces CI's error; with it, `make test-gdal-projection`
+  ("gdal-projection-smoke: PASS"), `make test-render` and
+  `make test-app-bundle` pass, and the bundle still carries 59 jars, none
+  of them commo's.
 
 ### The guards
 

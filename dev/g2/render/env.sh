@@ -69,6 +69,13 @@ source "$G1/kernel/classpath.sh"
 KERNEL_CP="$(mactak_kernel_classpath)" \
   || { echo "render/env.sh: no takkernel jars in $MACTAK_KERNEL_DIST — run dev/g1/kernel/build-kernel-jars.sh" >&2; exit 2; }
 CP="$GDAL_JAVA/gdal.jar:$KERNEL_CP:$G1/transplants/slf4j-simple-1.7.30.jar"
+# commo's Java API from build-commo.sh, for compiling dev/g1/headless/src
+# only: android-port carries 5.5's unpatched com.atakmap.commoncommo, which
+# lacks what our commo patches add (0012's legacyTls overload, which
+# HeadlessCLI calls; G1.35). It stays off CP, so app/bundle.sh doesn't ship it.
+COMMO_JAR="$DIST/jcommoncommo.jar"
+[[ -f "$COMMO_JAR" ]] \
+  || { echo "render/env.sh: jcommoncommo.jar missing in $DIST — run: bash dev/g1/build-commo.sh" >&2; exit 2; }
 
 # Recompile when the class dir is missing, a source, a patch or a jar is
 # newer than it, or the set of sources and patches changed: a deleted patch
@@ -80,7 +87,7 @@ if [[ ! -d "$OUT" ]] \
    || [[ -n "$(find "$ENV_SH_DIR/src" "$G1/headless/src" -name '*.java' -newer "$OUT" -print -quit)" ]] \
    || [[ -n "$(find "$G1/patches" -maxdepth 1 -name '*.patch' -newer "$OUT" -print -quit)" ]] \
    || [[ -n "$(find "$ENV_SH_DIR/resources" -type f -newer "$OUT" -print -quit)" ]] \
-   || [[ -n "$(find "$MACTAK_KERNEL_DIST" "$GDAL_JAVA" -name '*.jar' -newer "$OUT" -print -quit)" ]]; then
+   || [[ -n "$(find "$MACTAK_KERNEL_DIST" "$GDAL_JAVA" "$COMMO_JAR" -name '*.jar' -newer "$OUT" -print -quit)" ]]; then
   [[ -d "$ENGINE_JAVA/java" ]] \
     || { echo "render/env.sh: no engine Java at $ENGINE_JAVA — the shadows regenerate from src/ (CONTRIBUTING.md, Setup)" >&2; exit 2; }
   rm -rf "$OUT" "$SHADOW_SRC"; mkdir -p "$OUT" "$SHADOW_SRC"
@@ -100,7 +107,7 @@ if [[ ! -d "$OUT" ]] \
     || { rm -rf "$OUT"; exit 1; }
   # + dev/g1/headless/src: LayerStore/NativeGdal (G1.3) back the --layer option
   find "$ENV_SH_DIR/src" "$G1/headless/src" -name '*.java' -print0 | xargs -0 "$JDK/bin/javac" --release 21 -Xlint:all -Werror -encoding UTF-8 \
-    -classpath "$OUT:$CP" -d "$OUT" \
+    -classpath "$OUT:$COMMO_JAR:$CP" -d "$OUT" \
     || { rm -rf "$OUT"; exit 1; }
   # + resources/: classpath files, e.g. assets/icons/roles/*.png, which
   # asset:// icon URIs resolve to (ClasspathAssets; G3.7b's marker icons)

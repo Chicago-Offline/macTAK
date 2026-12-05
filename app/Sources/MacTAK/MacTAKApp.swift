@@ -213,6 +213,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let query = { MainActor.assumeIsolated { host?.msAccessHasRows(path, table: table) ?? false } }
                 return Thread.isMainThread ? query() : DispatchQueue.main.sync(execute: query)
             }
+            // the MVT resolvers' parse (G4.4b), on the main thread too
+            resolvers.featureContentParses = { [weak host] path, hint in
+                let parse = { MainActor.assumeIsolated { host?.featureContentParses(path, hint: hint) ?? false } }
+                return Thread.isMainThread ? parse() : DispatchQueue.main.sync(execute: parse)
+            }
             overlays.notifier = notices
             overlays.fit = { [host] points in host.goTo(points, altitude: nil, marker: false, point: false) }
             notices.zoomTo = { [weak overlays] path in overlays?.goTo(path: path) }

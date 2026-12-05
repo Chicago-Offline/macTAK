@@ -61,6 +61,10 @@ public final class ImportResolvers: @unchecked Sendable {
     /// The engine's Access query, for the DRW and LPT resolvers (G4.3);
     /// with none, neither matches.
     public var msAccessHasRows: MsAccessHasRows?
+    /// The engine's feature-content parse, for the MVT resolvers (G4.4b);
+    /// with none, neither matches (nor does either in 5.5, which registers
+    /// no "MVT" provider).
+    public var featureContentParses: FeatureContentParses?
     /// Toast.LENGTH_LONG, for the callbacks' toasts (GPXRouteCallback);
     /// called on the sorting thread.
     public var toast: (@Sendable (String) -> Void)?
@@ -106,6 +110,10 @@ public final class ImportResolvers: @unchecked Sendable {
             ImportGPXRouteResolver(displayName: "GPX File", destinationDir: overlays),
             // 5.5 names it with R.string.gpx_file
             ImportLPTResolver(displayName: "GPX File", destinationDir: overlays, msAccessHasRows: msAccessHasRows),
+            ImportMVTResolver(displayName: "Mapbox Vector Tiles", destinationDir: overlays,
+                              featureContentParses: featureContentParses),
+            ImportMVTResolver(ext: ".mbtiles", displayName: "Mapbox Vector Tiles", destinationDir: overlays,
+                              featureContentParses: featureContentParses),
             ImportSHPResolver(displayName: "Shapefile", destinationDir: overlays),
             ImportSHPZResolver(displayName: "Zipped Shapefile", destinationDir: overlays),
         ]

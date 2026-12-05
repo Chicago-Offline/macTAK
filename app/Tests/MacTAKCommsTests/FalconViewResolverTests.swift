@@ -79,7 +79,7 @@ final class FalconViewResolverTests: XCTestCase {
         let lpt = try XCTUnwrap(sorters.firstIndex { $0 is ImportLPTResolver })
         XCTAssertTrue(sorters[drw - 1] is ImportKMLResolver, "DRW right after KML, of those ported")
         XCTAssertTrue(sorters[lpt - 1] is ImportGPXRouteResolver, "LPT right after the GPX route resolver")
-        XCTAssertTrue(sorters[lpt + 1] is ImportSHPResolver)
+        XCTAssertTrue(sorters[lpt + 1] is ImportMVTResolver, "then MVT (G4.4b)")
         XCTAssertEqual(sorters[drw].displayableName, "DRW File")
         XCTAssertEqual(sorters[lpt].displayableName, "GPX File", "5.5 passes R.string.gpx_file")
         XCTAssertEqual(sorters[drw].destinationDir?.path, overlays.path)

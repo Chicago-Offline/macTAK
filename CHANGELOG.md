@@ -96,6 +96,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- The MVT import resolvers (G4.4b), as ATAK 5.5 has them: `.mvt` and
+  `.mbtiles` files go to the "Mapbox Vector Tiles" overlays only when the
+  engine reads them as MVT feature content. ATAK 5.5 registers no such
+  reader, so neither resolver ever matches there, and neither does here.
+  ATAK shows a vector `.mbtiles` as imagery instead, which comes with the
+  imagery import (G4.7). The plan to build GDAL's MVT driver is dropped:
+  nothing 5.5 uses needs it. The Overlay Manager's Mapbox Vector Tiles
+  list takes 5.5's icon.
 - DTED imports (G4.4a), as ATAK 5.5 takes it. A DTED cell (`.dt0`–`.dt3`)
   is moved into the app's `DTED/` folder under the name its header gives
   (`w123/n37.dt1`), and zipped DTED (`.zip`, `.dpk`) is unpacked there

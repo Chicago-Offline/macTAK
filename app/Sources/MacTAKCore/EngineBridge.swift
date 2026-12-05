@@ -67,7 +67,7 @@ public final class EngineBridge {
     private let midViewState, midAsset, midGoTo, midZipEntry, midRemoteIcon, midMetadataEntry: jmethodID
     private let midAddOverlay, midRemoveOverlay, midOverlays: jmethodID
     private let midImportOverlay, midSetOverlayVisible, midOverlayResults, midOverlayRoots: jmethodID
-    private let midOgrDriverName, midMsAccessHasRows: jmethodID
+    private let midOgrDriverName, midMsAccessHasRows, midFeatureContentParses: jmethodID
     private let midImportGeoPackage, midDeleteGeoPackage, midSetGeoPackageVisible: jmethodID
     private let midGeoPackageResults, midGeoPackageRoots, midGeoPackageBounds: jmethodID
     private let midOverlayChildren, midFindOverlayFeatures, midSetOverlayFeatureVisible: jmethodID
@@ -120,6 +120,8 @@ public final class EngineBridge {
         midOverlayRoots = try jni.staticMethod(cls, "overlayRoots", "(DDDD)[Ljava/lang/String;")
         midOgrDriverName = try jni.staticMethod(cls, "ogrDriverName", "(Ljava/lang/String;)Ljava/lang/String;")
         midMsAccessHasRows = try jni.staticMethod(cls, "msAccessHasRows", "(Ljava/lang/String;Ljava/lang/String;)Z")
+        midFeatureContentParses = try jni.staticMethod(cls, "featureContentParses",
+                                                       "(Ljava/lang/String;Ljava/lang/String;)Z")
         midImportGeoPackage = try jni.staticMethod(cls, "importGeoPackage", "(Ljava/lang/String;Z)V")
         midDeleteGeoPackage = try jni.staticMethod(cls, "deleteGeoPackage", "(Ljava/lang/String;)V")
         midSetGeoPackageVisible = try jni.staticMethod(cls, "setGeoPackageVisible",
@@ -435,6 +437,21 @@ public final class EngineBridge {
             var a = [jvalue](repeating: jvalue(), count: 2)
             a[0].l = jp; a[1].l = jt
             return try jni.callStaticBool(cls, midMsAccessHasRows, a)
+        }
+    }
+
+    /// Whether the engine parses the file at `path` as feature content with
+    /// the provider hint `hint`: the MVT resolvers' check (G4.4b); false
+    /// when it can't.
+    public func featureContentParses(path: String, hint: String) -> Bool {
+        call {
+            let jp = try jni.newString(path)
+            defer { jni.deleteLocalRef(jp) }
+            let jh = try jni.newString(hint)
+            defer { jni.deleteLocalRef(jh) }
+            var a = [jvalue](repeating: jvalue(), count: 2)
+            a[0].l = jp; a[1].l = jh
+            return try jni.callStaticBool(cls, midFeatureContentParses, a)
         }
     }
 

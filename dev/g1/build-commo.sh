@@ -18,6 +18,8 @@
 #                             javac -h headers are seeded first, so the
 #                             Makefile's ant hook never fires)
 #   → jcommoncommo.jar       (com.atakmap.commoncommo API classes)
+#   → include/commo/*.h      (the public headers, patched: the app's shim
+#                             compiles against them)
 #   staged in dev/g1/native-dist/ with @rpath install names; the JNI library
 #   finds the core through its @loader_path rpath, and so can a Swift binary
 #   or an app bundle with its own rpath (issue #152)
@@ -237,6 +239,12 @@ install_name_tool -id "@rpath/libcommoncommojni.dylib" \
   "$OUT/libcommoncommojni.dylib"
 install_name_tool -add_rpath "@loader_path" "$OUT/libcommoncommojni.dylib"
 codesign --force --sign - "$OUT/libcommoncommo.dylib" "$OUT/libcommoncommojni.dylib"
+# commo's public headers as patched, beside the library they describe: the
+# app's shim compiles against these, not src/'s unpatched copy, which lacks
+# the patches' API (0012's overloads, 0013's tlsfloor.h; G1.35 trap 1)
+rm -rf "$OUT/include/commo"
+mkdir -p "$OUT/include/commo"
+cp "$WORK/commo/core/include/"*.h "$OUT/include/commo/"
 
 # --- canaries ---------------------------------------------------------------
 log "canary 1/4: dlopen (jni pulls core via @rpath, its rpath @loader_path)"

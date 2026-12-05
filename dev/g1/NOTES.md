@@ -3028,7 +3028,8 @@ the canary.
   `src/commoncommo/core/include` (`app/Package.swift`), and a default
   argument changes the mangled name. Until 0012 no commo patch touched a
   public header. 0012 adds overloads instead and keeps the old symbols.
-  b2's shim call needs the patched header, so it must stage it.
+  b2's shim call needs the patched header, so it must stage it (done in
+  §G1.36).
 - **patches/commo/0001's `[commo-diag]` lines are WARNINGs.** A leg that
   printed every `commo[WARNING]` line to show the legacy log buried it
   under the I/O diagnostics. `tls-floor.sh` drops lines with
@@ -3121,3 +3122,101 @@ Not covered by a canary: the switch on mission-package transfers
 (`configSSLForConnection`), which needs a TAK server's HTTPS file
 endpoints. It shares its flag with the streaming leg and is reviewed by
 hand; the exit matrix (#319) runs it against a real server.
+
+## G1.36 — crypto floor b2: the app's legacy TLS setting, and the floor on the shim's HTTPS (2026-12-05, branch `g1/crypto-floor-legacy-tls`, closes issue 316)
+
+b1 (§G1.35) put the floor and the switch in commo. This is the app's half.
+
+**The setting.** `ServerConfig.legacyTls`, per server. It is shown on
+the server's row in the servers pane, and set from the row's context menu
+or in Add Server. TCP servers don't show it. `ServerConnections.setLegacyTls`
+reconnects the server with the new value. A new server starts with it off,
+including one from a data package or a quick connect. A server saved
+before the setting existed loads with it on (owner, 2026-12-05: b2 must
+keep what already works working), so it keeps connecting with 5.5's lists
+until someone turns it off. ADR 0001 records the exception.
+
+**Where it goes.** The shim's three calls take `legacy_tls`:
+
+- `mactak_commo_add_streaming`: commo's new `addStreamingInterface`
+  overload, so the streaming connection and that server's mission-package
+  transfers;
+- `mactak_commo_enroll_init`: the new `enrollmentInit` overload;
+- `mactak_commo_https_get`: the device profile after an enrollment, and
+  remote import's https:8443 GET from a connected server (`TakServerTLS`).
+
+**The floor on the shim's GET.** It set no TLS options before: curl and
+OpenSSL's defaults, so TLS 1.2 with static RSA and CBC. It now sets
+`CURLOPT_SSLVERSION` (TLS 1.2 minimum), `CURLOPT_SSL_EC_CURVES`
+(`MACTAK_TLS_GROUPS`) and `CURLOPT_SSL_CIPHER_LIST` (`MACTAK_TLS12_CIPHERS`,
+or `MACTAK_LEGACY_TLS12_CIPHERS` with the switch on). TLS 1.3 suites stay
+OpenSSL's. Each GET made with the switch on is logged.
+
+**One copy of the floor.** `patches/commo/0013-crypto-floor-public-tlsfloor-header.patch`
+moves the three strings from `internalutils.cpp` into a public
+`include/tlsfloor.h`, which commo and the shim both include.
+`build-commo.sh` stages commo's public headers as patched in
+`native-dist/include/commo`, CI's comms artifact carries them, and
+`app/Package.swift` compiles the shim against them. It stops with the fix
+when `tlsfloor.h` is missing, rather than fall back to `src/`'s unpatched
+headers (§G1.35, trap 1).
+
+### Traps
+
+- **A new non-optional field drops every saved server.** With
+  `legacyTls` added and Codable left synthesized, the servers saved before
+  b2 fail to decode. `ServerConnections` reads its list with `try?`, so it
+  loads `[]` without a word, and the next save writes the empty list over
+  them. Checked by removing the custom decode:
+  `XCTAssertEqual failed: ("[]") is not equal to ("[61FFA3B5-…]") - the
+  saved server still loads`. `ServerConfig.init(from:)` now decodes the
+  field with `decodeIfPresent`, and `LegacyTlsTests` writes a pre-b2 list
+  into `ServerConnections`' own settings and loads it.
+- **The tls-floor canary needs the engine too.** A worktree with only
+  commo in `native-dist` failed all 16 legs, TLS 1.1's refusal included:
+  `atak-headless` loads `libtakengine`. With the engine copied in from a
+  build, all 16 pass. A leg list that fails as one block is the harness,
+  not the floor.
+
+### The guards
+
+`LegacyTlsTests` (`make test-app`). `fake-cot-server.py` and
+`fake-enroll-server.py` gain `--tls12-ciphers LIST` (TLS 1.2 only, those
+suites only), as `http-witness.py` has:
+
+| Test | Before b2 | With b2 |
+|---|---|---|
+| a pre-b2 server list loads; its switch is on | loads `[]` (trap above) / switch off | loads, switch on; a new server is off; both persist |
+| the HTTPS GET, static RSA and CBC-SHA1 servers | **reached** | refused before any request (CURLcode 35); reached with the switch |
+| the HTTPS GET, ECDHE-GCM | reached | reached |
+| enrollment with a static-RSA server | (no switch) | "other TLS error" before any request; with the switch it enrolls and fetches the device profile |
+| streaming to a static-RSA server | (no switch) | handshake fails; turned on, it connects, and the setting persists |
+
+Each test failed with its change undone: the GET's three options
+removed ("AES128-GCM-SHA256: reached a server below the floor"),
+`ServerConnections.connect` passing `legacyTls: false` ("timed out after
+15 s waiting for: connected"), and pre-b2 servers defaulting to off
+(`("Optional(false)") is not equal to ("Optional(true)")`).
+
+The run:
+
+```text
+[g1-commo]   applied 0013-crypto-floor-public-tlsfloor-header.patch
+[g1-commo] G1.2 comms stack OK — dylibs + jar staged in dev/g1/native-dist
+Test Case '-[MacTAKCommsTests.LegacyTlsTests testAServerSavedBeforeTheSwitchLoadsWithItOn]' passed (1.788 seconds).
+macTAK: HTTPS GET 127.0.0.1 with legacy TLS compatibility: ATAK 5.5's TLS 1.2 cipher list, below the crypto floor (ADR 0001)
+Test Case '-[MacTAKCommsTests.LegacyTlsTests testEnrollmentReachesAnOldServerOnlyWithTheSwitch]' passed (3.007 seconds).
+Test Case '-[MacTAKCommsTests.LegacyTlsTests testTheHTTPSGetTakesTheFloor]' passed (2.048 seconds).
+Test Case '-[MacTAKCommsTests.LegacyTlsTests testTheStreamingConnectionFollowsTheServersSwitch]' passed (3.994 seconds).
+Executed 437 tests, with 1 test skipped and 0 failures (0 unexpected) in 244.365 (244.420) seconds
+[tls-floor] PASS: TLS 1.1 refused; TLS 1.2 forward-secret AEAD only, older suites behind the legacy switch; every TLS 1.3 group reached, hybrid post-quantum included
+[commo-https] PASS: commo's https path verifies the CA it is given; refuses another CA, a wrong host name and a client-only certificate; holds the TLS 1.2 floor unless legacy TLS compatibility is on; doesn't crash
+```
+
+The last two show 0013 changes nothing on the wire: b1's gates pass on
+it unchanged.
+
+Not covered by a canary: the servers pane itself (SwiftUI). `make
+test-app` builds it; the hand check (the row's note, the context-menu
+toggle, Add Server's toggle) is pending. As in b1, the switch on mission-package transfers is left to the
+exit matrix (#319).

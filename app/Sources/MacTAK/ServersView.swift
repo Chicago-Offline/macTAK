@@ -3,7 +3,8 @@
 // A row per server with its status and an on/off switch; a menu to quick
 // connect (G3.2e), add a server by hand or import an ATAK data package; a
 // sheet to enroll for a client certificate, or to give a hand-added server
-// its certificates. The
+// its certificates. A TLS server's legacy TLS compatibility (ADR 0001) is
+// shown on its row and set from its context menu or when adding it. The
 // work happens in ServerConnections (MacTAKComms), which the tests drive.
 
 import MacTAKComms
@@ -79,6 +80,11 @@ private struct ServerRow: View {
             VStack(alignment: .leading) {
                 Text(server.description)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if showsLegacyTls {
+                    Label("Legacy TLS compatibility", systemImage: "exclamationmark.shield")
+                        .font(.caption).foregroundStyle(.orange)
+                        .help(LegacyTls.explanation)
+                }
             }
             Spacer()
             if needsCertificate {
@@ -93,12 +99,19 @@ private struct ServerRow: View {
         .contextMenu {
             Button("Enroll for a Certificate…", action: enroll).disabled(!server.canEnroll)
             Button("Certificates…", action: certify)
+            if server.address.proto != .tcp {
+                Toggle("Legacy TLS Compatibility", isOn: Binding(get: { server.legacyTls },
+                                                               set: { connections.setLegacyTls(server.id, $0) }))
+                    .help(LegacyTls.explanation)
+            }
             Divider()
             Button("Remove", role: .destructive) { connections.remove(server.id) }
         }
     }
 
     private var needsCertificate: Bool { server.address.proto != .tcp && server.identity == nil }
+
+    private var showsLegacyTls: Bool { server.address.proto != .tcp && server.legacyTls }
 
     private var detail: String {
         switch status {
@@ -130,6 +143,7 @@ private struct AddServerSheet: View {
     @State private var proto = ConnectString.Proto.ssl
     @State private var enroll = true
     @State private var useTrust = true
+    @State private var legacyTls = false
 
     var body: some View {
         Form {
@@ -150,6 +164,10 @@ private struct AddServerSheet: View {
                              + "Turn off to trust widely trusted public CAs.")
                     }
                 }
+                Toggle(isOn: $legacyTls) {
+                    Text("Legacy TLS compatibility")
+                    Text(LegacyTls.explanation)
+                }
             }
             HStack {
                 Spacer()
@@ -158,7 +176,7 @@ private struct AddServerSheet: View {
                     let address = ConnectString(host: host, port: port, proto: proto)
                     connections.add(ServerConfig(description: name.isEmpty ? address.description : name,
                                                  address: address, enrollForCertificate: proto != .tcp && enroll,
-                                                 enrollUseTrust: useTrust))
+                                                 enrollUseTrust: useTrust, legacyTls: proto != .tcp && legacyTls))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -326,4 +344,11 @@ private struct CertificatesSheet: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         return try Data(contentsOf: url)
     }
+}
+
+/// What the legacy TLS compatibility switch does, for its toggles and badge.
+private enum LegacyTls {
+    static let explanation = "For a server that only offers older TLS 1.2 cipher suites: allows ATAK 5.5's "
+        + "TLS 1.2 cipher lists for this server, including suites without forward secrecy. "
+        + "TLS 1.3 is unaffected."
 }

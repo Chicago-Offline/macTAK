@@ -11,13 +11,15 @@ with no trailing newline, so newline framing would glue each event to the
 next one's prolog); each client gets its own accumulation buffer so an
 event split across recv() boundaries is forwarded once, whole. The prolog
 is dropped and the bare '<event>...</event>\n' is relayed. usage:
-fake-cot-server.py [PORT] [--tls CERT KEY [--client-ca CA]] (env PORT
+fake-cot-server.py [PORT] [--tls CERT KEY [--client-ca CA] [--tls12-ciphers LIST]] (env PORT
 overrides; default 8087). --tls serves TLS with that PEM cert/key and
 requests no client cert: test/tls-purpose.sh uses it to present a server
 cert, or a client-only impostor cert, to commo (G1.14). --client-ca adds
 mutual TLS, the way a TAK server's port 8089 runs: a client must present a
 certificate that chains to that PEM CA, or its handshake fails (G3.2's TLS
-leg, app/Tests/MacTAKCommsTests). Runs until SIGTERM.
+leg, app/Tests/MacTAKCommsTests). --tls12-ciphers LIST serves TLS 1.2 only,
+with just the OpenSSL cipher suites in LIST, as a server below the crypto
+floor (ADR 0001, #316). Runs until SIGTERM.
 """
 import datetime
 import os
@@ -67,11 +69,11 @@ def relay(clients, sender, payload):
             drop(clients, peer, "send-failed")
 
 
-USAGE = "usage: fake-cot-server.py [PORT] [--tls CERT KEY [--client-ca CA]]"
+USAGE = "usage: fake-cot-server.py [PORT] [--tls CERT KEY [--client-ca CA] [--tls12-ciphers LIST]]"
 
 
 def parse_args(argv):
-    """[PORT] [--tls CERT KEY [--client-ca CA]] -> (port, tls_context or None)."""
+    """[PORT] [--tls CERT KEY [--client-ca CA] [--tls12-ciphers LIST]] -> (port, tls_context or None)."""
     args = list(argv)
     tls = None
     if "--tls" in args:
@@ -87,6 +89,13 @@ def parse_args(argv):
             sys.exit(USAGE)
         tls.verify_mode = ssl.CERT_REQUIRED
         tls.load_verify_locations(cafile=args[i + 1])
+        del args[i:i + 2]
+    if "--tls12-ciphers" in args:
+        i = args.index("--tls12-ciphers")
+        if tls is None or i + 1 >= len(args):
+            sys.exit(USAGE)
+        tls.maximum_version = ssl.TLSVersion.TLSv1_2
+        tls.set_ciphers(args[i + 1])
         del args[i:i + 2]
     port = int(args[0]) if args else int(os.environ.get("PORT", "8087"))
     return port, tls

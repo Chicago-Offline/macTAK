@@ -1,0 +1,98 @@
+diff --git a/core/impl/internalutils.cpp b/core/impl/internalutils.cpp
+--- a/core/impl/internalutils.cpp
++++ b/core/impl/internalutils.cpp
+@@ -1,5 +1,6 @@
+ #include "platform.h"
+ #include "internalutils.h"
++#include "tlsfloor.h"
+ #include "openssl/evp.h"
+ #include "openssl/err.h"
+ // macTAK (G1.14): X509_PURPOSE_SSL_SERVER (checkCert below)
+@@ -245,31 +246,9 @@ bool InternalUtils::urlReplaceHost(std::string *url, const char *newHost)
+     return true;
+ }
+ 
+-// macTAK crypto floor (ADR 0001, #315). Two key shares, the hybrid
+-// post-quantum X25519MLKEM768 and classical X25519 (ATAK 5.5's quictls and
+-// Java TAK Servers have no ML-KEM); every other group is offered without a
+-// share and reached with a HelloRetryRequest, which keeps the ClientHello
+-// small. SecP384r1MLKEM1024 is the strongest hybrid, for servers that pick
+-// it. FFDHE stays reachable, as in OpenSSL's own default list. For TLS 1.2
+-// the elliptic curves here are its ECDHE curves; the ML-KEM groups don't
+-// apply to it.
+-#define MACTAK_TLS_GROUPS "*X25519MLKEM768:*X25519:secp256r1:secp384r1:" \
+-                          "SecP384r1MLKEM1024:ffdhe3072:ffdhe2048"
+-
+-// TLS 1.2 suites (ADR 0001 item A2, #316): forward-secret and AEAD only.
+-// ECDHE with AES-GCM or ChaCha20-Poly1305, then DHE-RSA with AES-GCM. No
+-// static RSA key exchange, no CBC, no SHA-1 MAC, no PSK or SRP. TLS 1.3
+-// suites are set apart (SSL_CTX_set_ciphersuites) and left at OpenSSL's.
+-#define MACTAK_TLS12_CIPHERS "ECDHE-ECDSA-AES256-GCM-SHA384:" \
+-                             "ECDHE-RSA-AES256-GCM-SHA384:" \
+-                             "ECDHE-ECDSA-CHACHA20-POLY1305:" \
+-                             "ECDHE-RSA-CHACHA20-POLY1305:" \
+-                             "ECDHE-ECDSA-AES128-GCM-SHA256:" \
+-                             "ECDHE-RSA-AES128-GCM-SHA256:" \
+-                             "DHE-RSA-AES256-GCM-SHA384:" \
+-                             "DHE-RSA-AES128-GCM-SHA256"
+-
+-const char *const InternalUtils::LEGACY_TLS12_CIPHERS = "DEFAULT";
++// The floor's strings are in tlsfloor.h (public: the app's shim sets the
++// same floor on its own curl requests).
++const char *const InternalUtils::LEGACY_TLS12_CIPHERS = MACTAK_LEGACY_TLS12_CIPHERS;
+ const char *const InternalUtils::LEGACY_MISSION_PACKAGE_CIPHERS = "DEFAULT:!ECDH";
+ 
+ bool InternalUtils::applyTlsFloor(SSL_CTX *ctx)
+diff --git a/core/impl/internalutils.h b/core/impl/internalutils.h
+--- a/core/impl/internalutils.h
++++ b/core/impl/internalutils.h
+@@ -183,7 +183,7 @@ public:
+     // macTAK crypto floor (ADR 0001, #315, #316): every TLS context commo
+     // makes, its own and curl's, goes through here. Raises the minimum
+     // version to TLS 1.2, never lowering a higher one (QUIC's TLS 1.3), and
+-    // sets the groups (MACTAK_TLS_GROUPS) and the TLS 1.2 cipher suites
++    // sets the groups (MACTAK_TLS_GROUPS, tlsfloor.h) and the TLS 1.2 cipher suites
+     // (MACTAK_TLS12_CIPHERS). false if OpenSSL refuses any of them.
+     static bool applyTlsFloor(SSL_CTX *ctx);
+ 
+diff --git a/core/include/tlsfloor.h b/core/include/tlsfloor.h
+new file mode 100644
+--- /dev/null
++++ b/core/include/tlsfloor.h
+@@ -0,0 +1,36 @@
++#ifndef TLSFLOOR_H_
++#define TLSFLOOR_H_
++
++// macTAK's crypto floor (ADR 0001), the OpenSSL strings commo's TLS contexts
++// take (InternalUtils::applyTlsFloor). Public so that a client making its
++// own TLS connections to the same servers, macTAK's shim with commo's curl,
++// sets the same floor from the same strings.
++
++// TLS groups (#315). Two key shares, the hybrid post-quantum X25519MLKEM768
++// and classical X25519 (ATAK 5.5's quictls and Java TAK Servers have no
++// ML-KEM); every other group is offered without a share and reached with a
++// HelloRetryRequest, which keeps the ClientHello small. SecP384r1MLKEM1024
++// is the strongest hybrid, for servers that pick it. FFDHE stays reachable,
++// as in OpenSSL's own default list. For TLS 1.2 the elliptic curves here
++// are its ECDHE curves; the ML-KEM groups don't apply to it.
++#define MACTAK_TLS_GROUPS "*X25519MLKEM768:*X25519:secp256r1:secp384r1:" \
++                          "SecP384r1MLKEM1024:ffdhe3072:ffdhe2048"
++
++// TLS 1.2 suites (ADR 0001 item A2, #316): forward-secret and AEAD only.
++// ECDHE with AES-GCM or ChaCha20-Poly1305, then DHE-RSA with AES-GCM. No
++// static RSA key exchange, no CBC, no SHA-1 MAC, no PSK or SRP. TLS 1.3
++// suites are set apart (SSL_CTX_set_ciphersuites) and left at OpenSSL's.
++#define MACTAK_TLS12_CIPHERS "ECDHE-ECDSA-AES256-GCM-SHA384:" \
++                             "ECDHE-RSA-AES256-GCM-SHA384:" \
++                             "ECDHE-ECDSA-CHACHA20-POLY1305:" \
++                             "ECDHE-RSA-CHACHA20-POLY1305:" \
++                             "ECDHE-ECDSA-AES128-GCM-SHA256:" \
++                             "ECDHE-RSA-AES128-GCM-SHA256:" \
++                             "DHE-RSA-AES256-GCM-SHA384:" \
++                             "DHE-RSA-AES128-GCM-SHA256"
++
++// A server's legacy TLS compatibility switch: ATAK 5.5's TLS 1.2 list for
++// its streaming connection and URL requests (OpenSSL's DEFAULT).
++#define MACTAK_LEGACY_TLS12_CIPHERS "DEFAULT"
++
++#endif

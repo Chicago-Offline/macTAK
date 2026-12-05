@@ -93,13 +93,17 @@ mactak_commo *mactak_commo_create(const char *uid, const char *callsign,
 /// Connect to a TAK server's streaming port; commo reconnects on its own
 /// until the interface is removed. TCP takes no certificates; SSL and QUIC
 /// take the client identity and the CA as PKCS#12 bytes and their passwords.
-/// Situational awareness and chat broadcasts go out on it. On success,
-/// writes the interface's endpoint id to endpoint and returns 0.
+/// Situational awareness and chat broadcasts go out on it. legacy_tls
+/// nonzero turns on the server's legacy TLS compatibility: ATAK 5.5's TLS 1.2
+/// cipher lists for this connection and its transfers, below the crypto
+/// floor (ADR 0001); commo logs each use. On success, writes the
+/// interface's endpoint id to endpoint and returns 0.
 int mactak_commo_add_streaming(mactak_commo *commo, int transport,
                                const char *host, int port,
                                const uint8_t *cert, size_t cert_len,
                                const uint8_t *ca, size_t ca_len,
                                const char *cert_password, const char *ca_password,
+                               int legacy_tls,
                                char *endpoint, size_t endpoint_len,
                                char *err, size_t errlen);
 
@@ -168,7 +172,8 @@ int mactak_commo_remove_mesh(mactak_commo *commo, const char *endpoint,
 /// /Marti/api/tls/signClient/v2 on host:port, with basic auth (or a bearer
 /// token when use_token is nonzero). ca, the PKCS#12 truststore the server
 /// must chain to, is required: commo with no CA accepts any server (#146).
-/// verify_host also checks the server's name. On success writes the
+/// verify_host also checks the server's name. legacy_tls as for
+/// mactak_commo_add_streaming, for the enrollment's requests. On success writes the
 /// enrollment's id, which enrollment_update carries; nothing happens until
 /// mactak_commo_enroll_start. 0 on success.
 int mactak_commo_enroll_init(mactak_commo *commo, const char *host, int port, int verify_host,
@@ -176,7 +181,7 @@ int mactak_commo_enroll_init(mactak_commo *commo, const char *host, int port, in
                              const uint8_t *ca, size_t ca_len, const char *ca_password,
                              const char *identity_password, const char *trust_password,
                              const char *key_password, int key_bits, const char *version,
-                             int *enrollment, char *err, size_t errlen);
+                             int legacy_tls, int *enrollment, char *err, size_t errlen);
 
 /// Start an enrollment set up by mactak_commo_enroll_init. 0 on success.
 int mactak_commo_enroll_start(mactak_commo *commo, int enrollment, char *err, size_t errlen);
@@ -186,7 +191,9 @@ int mactak_commo_enroll_start(mactak_commo *commo, int enrollment, char *err, si
 /// certificates, required: no system roots, no "accept anything");
 /// verify_host also checks its name. Basic auth when user isn't NULL; the
 /// client certificate in client_p12 (a PKCS#12 of client_len bytes, under
-/// client_password) when it isn't NULL. https only, no redirects, at most
+/// client_password) when it isn't NULL. TLS takes commo's crypto floor
+/// (tlsfloor.h), or 5.5's TLS 1.2 list when legacy_tls is nonzero.
+/// https only, no redirects, at most
 /// max_bytes of body, the whole request within timeout_s. Needs
 /// mactak_commo_init_libraries first. On 0, *status is the HTTP status,
 /// *body (free it with mactak_commo_free) holds *body_len bytes, and
@@ -195,7 +202,7 @@ int mactak_commo_enroll_start(mactak_commo *commo, int enrollment, char *err, si
 int mactak_commo_https_get(const char *url, const char *user, const char *password,
                            const uint8_t *ca_pem, size_t ca_len, int verify_host,
                            const uint8_t *client_p12, size_t client_len, const char *client_password,
-                           size_t max_bytes, long timeout_s,
+                           int legacy_tls, size_t max_bytes, long timeout_s,
                            long *status, uint8_t **body, size_t *body_len,
                            char *content_type, size_t content_type_len,
                            char *err, size_t errlen);

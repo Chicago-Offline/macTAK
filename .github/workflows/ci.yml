@@ -862,6 +862,7 @@ jobs:
             dev/g1/native-dist/libcommoncommo.dylib
             dev/g1/native-dist/libcommoncommojni.dylib
             dev/g1/native-dist/jcommoncommo.jar
+            dev/g1/native-dist/include/commo/*.h
             dev/g1/build-curl/prefix/include/curl/*.h
           if-no-files-found: error
 

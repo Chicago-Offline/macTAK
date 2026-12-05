@@ -51,11 +51,14 @@ public struct TakServerTLS: Sendable {
     public let identity: Data
     public let identityPassword: String
     public let caPEM: Data
+    /// The server's legacy TLS compatibility switch (ADR 0001).
+    public let legacyTls: Bool
 
-    public init(identity: Data, identityPassword: String, caPEM: Data) {
+    public init(identity: Data, identityPassword: String, caPEM: Data, legacyTls: Bool = false) {
         self.identity = identity
         self.identityPassword = identityPassword
         self.caPEM = caPEM
+        self.legacyTls = legacyTls
     }
 }
 
@@ -100,7 +103,7 @@ public final class RemoteHTTP: RemoteFetcher, @unchecked Sendable {
            let server = await takServer?(host) {
             let response = try await TakHTTPS.get(url, caPEM: server.caPEM, verifyHost: false,
                                                   client: (server.identity, server.identityPassword),
-                                                  timeoutSeconds: 40)
+                                                  legacyTls: server.legacyTls, timeoutSeconds: 40)
             return RemoteReply(body: response.body, contentType: response.contentType)
         }
         return try await authenticated(url, anyRedirect: anyRedirect)

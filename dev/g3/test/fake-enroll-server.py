@@ -16,7 +16,10 @@ The shapes are what commo's enrollment parses (enrollmentmanager.cpp):
 certificates as bare base64, no PEM banners, and the <enrollment> reply
 compact, as TAK Server sends it. --reply-shape indented pretty-prints it
 instead, and --reply-shape empty-ca sends an empty <ca0/>: unpatched commo
-crashed on both (dev/g3/NOTES.md, trap 8; commo patch 0009). Logs one line per request,
+crashed on both (dev/g3/NOTES.md, trap 8; commo patch 0009).
+--tls12-ciphers LIST serves TLS 1.2 only, with just the OpenSSL cipher
+suites in LIST, as a server below the crypto floor (ADR 0001, #316; the
+legacy TLS legs of app/Tests/MacTAKCommsTests). Logs one line per request,
 "fake-enroll: METHOD PATH -> STATUS", and "listening" once bound.
 
 USERS is a comma-separated list; all share PASSWORD.
@@ -24,6 +27,7 @@ USERS is a comma-separated list; all share PASSWORD.
 usage: fake-enroll-server.py PORT CERT KEY CA_CERT CA_KEY USERS PASSWORD
                              [--profile FILE] [--no-ca]
                              [--reply-shape compact|indented|empty-ca]
+                             [--tls12-ciphers LIST]
 needs: openssl (OPENSSL env, default: Homebrew's openssl@3)
 """
 import base64
@@ -168,6 +172,11 @@ def main():
         del args[i:i + 2]
         if reply_shape not in ("compact", "indented", "empty-ca"):
             sys.exit("--reply-shape is compact, indented or empty-ca")
+    tls12_ciphers = None
+    if "--tls12-ciphers" in args:
+        i = args.index("--tls12-ciphers")
+        tls12_ciphers = args[i + 1]
+        del args[i:i + 2]
     if len(args) != 7:
         sys.exit(__doc__.split("usage: ")[1].split("needs:")[0].strip())
     port, cert, key, ca_cert, ca_key, users, password = args
@@ -176,6 +185,9 @@ def main():
     server = Server(("127.0.0.1", int(port)), Handler)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(cert, key)
+    if tls12_ciphers is not None:
+        tls.maximum_version = ssl.TLSVersion.TLSv1_2
+        tls.set_ciphers(tls12_ciphers)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     log("listening on 127.0.0.1:%s (tls)" % port)
     server.serve_forever()

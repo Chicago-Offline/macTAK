@@ -74,9 +74,10 @@ extension CommoClient {
     /// since commo with no CA trusts any server (#146). verifyHost follows
     /// ATAK: off when the CA is the server's own (a package's truststore),
     /// as servers are often reached by an address their certificate doesn't
-    /// name.
+    /// name. `legacyTls` is the server's legacy TLS compatibility switch, as
+    /// for `connect`.
     public func enroll(host: String, port: Int = CommoClient.enrollmentPort, user: String, password: String,
-                       useToken: Bool = false, ca: TLSTruststore, verifyHost: Bool = false,
+                       useToken: Bool = false, ca: TLSTruststore, verifyHost: Bool = false, legacyTls: Bool = false,
                        version: String = "macTAK", keyBits: Int = 4096,
                        timeout: Duration = .seconds(120)) async throws -> EnrolledIdentity {
         let commo = try live()
@@ -89,7 +90,7 @@ extension CommoClient {
                 mactak_commo_enroll_init(commo, host, Int32(port), verifyHost ? 1 : 0, user, password,
                                          useToken ? 1 : 0, caBytes.bindMemory(to: UInt8.self).baseAddress,
                                          caBytes.count, ca.password, identityPassword, trustPassword,
-                                         keyPassword, Int32(keyBits), version, &id, err, len)
+                                         keyPassword, Int32(keyBits), version, legacyTls ? 1 : 0, &id, err, len)
             }
         }
         let sink = self.sink
@@ -158,11 +159,17 @@ public enum TakHTTPS {
     /// GETs `url` trusting only the PEM certificates in `caPEM`, with basic
     /// auth when `user` is given and the client certificate `client` (a
     /// PKCS#12 and its password) when given; https only, no redirects, at
-    /// most `maxBytes` of body.
+    /// most `maxBytes` of body. TLS takes commo's crypto floor, or ATAK 5.5's
+    /// TLS 1.2 list when `legacyTls` (the server's switch) is on.
     public static func get(_ url: URL, user: String? = nil, password: String? = nil, caPEM: Data,
                            verifyHost: Bool, client: (pkcs12: Data, password: String)? = nil,
+                           legacyTls: Bool = false,
                            maxBytes: Int = 64 << 20, timeoutSeconds: Int = 60) async throws -> Response {
         try CommoClient.initLibraries()
+        if legacyTls {
+            NSLog("macTAK: HTTPS GET %@ with legacy TLS compatibility: ATAK 5.5's TLS 1.2 cipher list, "
+                  + "below the crypto floor (ADR 0001)", url.host ?? url.absoluteString)
+        }
         let clientP12 = client?.pkcs12 ?? Data(), clientPassword = client?.password
         return try await Task.detached {   // curl blocks: keep it off the caller's executor
             var status = 0
@@ -176,7 +183,8 @@ public enum TakHTTPS {
                                                ca.bindMemory(to: UInt8.self).baseAddress, ca.count,
                                                verifyHost ? 1 : 0,
                                                p12.isEmpty ? nil : p12.bindMemory(to: UInt8.self).baseAddress,
-                                               p12.count, clientPassword, maxBytes, timeoutSeconds,
+                                               p12.count, clientPassword, legacyTls ? 1 : 0,
+                                               maxBytes, timeoutSeconds,
                                                &status, &body, &count, &type, type.count, err, len)
                     }
                 }

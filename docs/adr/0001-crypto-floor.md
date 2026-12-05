@@ -40,7 +40,9 @@ HTTPS proxy, and curl's mission-package, file and URL requests.
    transfers alike. 5.5's `DEFAULT` and `DEFAULT:!ECDH` lists are gone. A server that only
    speaks old TLS 1.2 can be reached through that server's **legacy TLS
    compatibility** switch. It is off by default, set per server, logged when
-   used, and shown in the server's details.
+   used, and shown in the server's details. Servers saved before the switch
+   existed load with it on (owner, 2026-12-05), so nothing already set up
+   stops connecting. New servers start with it off.
 3. **TLS 1.3 groups are pinned**: X25519MLKEM768 first, then X25519 and
    P-256, with SecP384r1MLKEM1024 supported but not sent as a key share.
    Peers without ML-KEM, such as ATAK 5.5 (quictls, OpenSSL 3.0) and

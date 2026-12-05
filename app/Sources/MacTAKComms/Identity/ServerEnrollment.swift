@@ -36,7 +36,8 @@ extension IdentityStore {
         let trust = try enrollmentTrust(for: server)
         let enrolled = try await client.enroll(host: server.address.host, port: port, user: user,
                                                password: password, useToken: useToken, ca: trust.truststore,
-                                               verifyHost: trust.verifyHost, timeout: timeout)
+                                               verifyHost: trust.verifyHost, legacyTls: server.legacyTls,
+                                               timeout: timeout)
         var returned: Fingerprint?
         if let ca = enrolled.truststore {
             returned = try importTruststore(pkcs12: ca, password: enrolled.truststorePassword)
@@ -53,7 +54,7 @@ extension IdentityStore {
         if trust.verifyHost, let returned { profileTrust += try truststorePEM(returned) }
         let profile = try await deviceProfile(host: server.address.host, port: port, clientUid: client.uid,
                                               user: user, password: password, caPEM: profileTrust,
-                                              verifyHost: trust.verifyHost)
+                                              verifyHost: trust.verifyHost, legacyTls: server.legacyTls)
         return EnrollmentResult(server: result, profile: profile)
     }
 
@@ -76,7 +77,7 @@ extension IdentityStore {
 
     /// The device profile for `clientUid`, or nil when the server has none.
     func deviceProfile(host: String, port: Int, clientUid: String, user: String, password: String,
-                       caPEM: Data, verifyHost: Bool) async throws -> DataPackage? {
+                       caPEM: Data, verifyHost: Bool, legacyTls: Bool = false) async throws -> DataPackage? {
         var url = URLComponents()
         url.scheme = "https"
         url.host = host
@@ -85,7 +86,7 @@ extension IdentityStore {
         url.queryItems = [URLQueryItem(name: "clientUid", value: clientUid)]
         guard let address = url.url else { throw IdentityError("no profile URL for \(host)") }
         let response = try await TakHTTPS.get(address, user: user, password: password,
-                                              caPEM: caPEM, verifyHost: verifyHost)
+                                              caPEM: caPEM, verifyHost: verifyHost, legacyTls: legacyTls)
         switch response.status {
         case 200 where !response.body.isEmpty:
             return try DataPackage(data: response.body, name: "the device profile", requireServer: false)

@@ -392,6 +392,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   --legacy-tls` sets it. `make test-tls-floor` gains eight legs and `make
   test-commo-https` three. The static RSA and CBC-SHA1 servers they refuse
   connected before the patch. The app's setting comes in b2.
+- Crypto floor b2 (ADR 0001, closes #316; G1.36): each TLS server in the
+  app has a **Legacy TLS compatibility** setting. It is shown on the
+  server's row in the servers pane and set from its context menu or when
+  adding the server. It reaches the server's streaming connection, its
+  enrollment and device profile, and remote import's HTTPS from it. A
+  server saved before this change loads with the setting on, so nothing
+  already set up stops connecting (owner, 2026-12-05). New servers,
+  including those from data packages and quick connect, start with it
+  off. The shim's own HTTPS GET (the device profile, remote import) now
+  takes the floor too: TLS 1.2 minimum, the pinned groups and the AEAD-only
+  suites. Before this it set no TLS options. The GET logs each request
+  made with the setting on. `patches/commo/0013-crypto-floor-public-tlsfloor-header.patch`
+  moves the floor's strings into a public `tlsfloor.h`, and the shim
+  compiles against commo's patched headers, which `build-commo.sh` now
+  stages in `native-dist/include/commo`. `LegacyTlsTests` (`make
+  test-app`) cover all four paths, and each test failed before its change.
 
 ## [0.4.0] - 2026-11-26 — G3: the core client, and G2's gate closed
 

@@ -138,15 +138,20 @@ public actor CommoClient {
 
     /// Connect to a TAK server's streaming port. commo keeps reconnecting
     /// until `disconnect`. Returns the interface's endpoint id, which the
-    /// interface events carry.
+    /// interface events carry. `legacyTls` is the server's legacy TLS
+    /// compatibility switch: ATAK 5.5's TLS 1.2 cipher lists for this
+    /// connection and its transfers, below the crypto floor (ADR 0001);
+    /// commo logs each use.
     @discardableResult
-    public func connect(host: String, port: Int, transport: CommoTransport = .tcp) throws -> String {
+    public func connect(host: String, port: Int, transport: CommoTransport = .tcp,
+                        legacyTls: Bool = false) throws -> String {
         let commo = try live()
         let kind = transport.kind
+        let legacy: Int32 = legacyTls ? 1 : 0
         return try CommoClient.endpoint { out, count, err, len in
             guard let tls = transport.credentials else {
                 return mactak_commo_add_streaming(commo, kind, host, Int32(port),
-                                                  nil, 0, nil, 0, nil, nil, out, count, err, len)
+                                                  nil, 0, nil, 0, nil, nil, legacy, out, count, err, len)
             }
             return tls.identity.withUnsafeBytes { id in
                 tls.ca.withUnsafeBytes { caBytes in
@@ -154,7 +159,7 @@ public actor CommoClient {
                         commo, kind, host, Int32(port),
                         id.bindMemory(to: UInt8.self).baseAddress, id.count,
                         caBytes.bindMemory(to: UInt8.self).baseAddress, caBytes.count,
-                        tls.identityPassword, tls.caPassword,
+                        tls.identityPassword, tls.caPassword, legacy,
                         out, count, err, len)
                 }
             }

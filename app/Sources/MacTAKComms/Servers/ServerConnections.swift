@@ -275,6 +275,14 @@ public final class ServerConnections: ObservableObject {
         replace(server)
     }
 
+    /// Turns the server's legacy TLS compatibility on or off (ADR 0001) and
+    /// reconnects it, if it is on, with the new setting.
+    public func setLegacyTls(_ id: UUID, _ on: Bool) {
+        guard var server = servers.first(where: { $0.id == id }), server.legacyTls != on else { return }
+        server.legacyTls = on
+        replace(server)
+    }
+
     // MARK: - connections
 
     private func replace(_ server: ServerConfig) {
@@ -292,7 +300,7 @@ public final class ServerConnections: ObservableObject {
             do {
                 let transport = try server.transport(using: identities)
                 let endpoint = try await client.connect(host: server.address.host, port: server.address.port,
-                                                        transport: transport)
+                                                        transport: transport, legacyTls: server.legacyTls)
                 endpoints[server.id] = endpoint
                 if upEndpoints.contains(endpoint) { status[server.id] = .connected }
             } catch {
@@ -317,7 +325,8 @@ public final class ServerConnections: ObservableObject {
               let identity = server.identity, let truststore = server.truststore,
               let credentials = try? identities.credentials(identity: identity, truststore: truststore),
               let pem = try? identities.truststorePEM(truststore) else { return nil }
-        return TakServerTLS(identity: credentials.identity, identityPassword: credentials.identityPassword, caPEM: pem)
+        return TakServerTLS(identity: credentials.identity, identityPassword: credentials.identityPassword, caPEM: pem,
+                            legacyTls: server.legacyTls)
     }
 
     func handle(_ event: CommoEvent) {

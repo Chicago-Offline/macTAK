@@ -4,6 +4,12 @@
 // in the IdentityStore: the address, ATAK's connection flags, and the
 // fingerprints of the client identity and truststore. No password or key is
 // in it, so it can be stored as plain data (Codable).
+//
+// legacyTls is the server's legacy TLS compatibility switch (ADR 0001, #316):
+// ATAK 5.5's TLS 1.2 cipher lists for its connection, transfers, enrollment
+// and HTTPS requests. A new server starts with it off. A server saved before
+// the switch existed has no such key and decodes with it on, so a server
+// that already connected keeps connecting (owner, 2026-12-05).
 
 import Foundation
 
@@ -20,10 +26,14 @@ public struct ServerConfig: Codable, Sendable, Hashable, Identifiable {
     public var identity: Fingerprint?
     /// The truststore's fingerprint; nil for a plain TCP server.
     public var truststore: Fingerprint?
+    /// Legacy TLS compatibility: ATAK 5.5's TLS 1.2 cipher lists for this
+    /// server, below the crypto floor (ADR 0001). TLS 1.3 is unaffected.
+    public var legacyTls: Bool
 
     public init(id: UUID = UUID(), description: String, address: ConnectString, enabled: Bool = true,
                 useAuth: Bool = false, cacheCredentials: String? = nil, enrollForCertificate: Bool = false,
-                enrollUseTrust: Bool = true, identity: Fingerprint? = nil, truststore: Fingerprint? = nil) {
+                enrollUseTrust: Bool = true, identity: Fingerprint? = nil, truststore: Fingerprint? = nil,
+                legacyTls: Bool = false) {
         self.id = id
         self.description = description
         self.address = address
@@ -34,7 +44,33 @@ public struct ServerConfig: Codable, Sendable, Hashable, Identifiable {
         self.enrollUseTrust = enrollUseTrust
         self.identity = identity
         self.truststore = truststore
+        self.legacyTls = legacyTls
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, description, address, enabled, useAuth, cacheCredentials, enrollForCertificate, enrollUseTrust
+        case identity, truststore, legacyTls
+    }
+
+    /// The synthesized decoding, but a server saved before legacyTls existed
+    /// decodes with it on: it connected with 5.5's lists until then.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        description = try c.decode(String.self, forKey: .description)
+        address = try c.decode(ConnectString.self, forKey: .address)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        useAuth = try c.decode(Bool.self, forKey: .useAuth)
+        cacheCredentials = try c.decodeIfPresent(String.self, forKey: .cacheCredentials)
+        enrollForCertificate = try c.decode(Bool.self, forKey: .enrollForCertificate)
+        enrollUseTrust = try c.decode(Bool.self, forKey: .enrollUseTrust)
+        identity = try c.decodeIfPresent(Fingerprint.self, forKey: .identity)
+        truststore = try c.decodeIfPresent(Fingerprint.self, forKey: .truststore)
+        legacyTls = try c.decodeIfPresent(Bool.self, forKey: .legacyTls) ?? Self.legacyTlsBeforeTheSwitch
+    }
+
+    /// What a server saved before the switch existed gets (owner, 2026-12-05).
+    static let legacyTlsBeforeTheSwitch = true
 
     /// Whether an enrollment has what it trusts: the server's truststore,
     /// or the public CAs when enrollUseTrust is off (a quick connect).

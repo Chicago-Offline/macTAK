@@ -3,6 +3,7 @@
 #include "commo_shim.h"
 
 #include <commo.h>
+#include <tlsfloor.h>
 #include <curl/curl.h>
 
 #include <dlfcn.h>
@@ -285,6 +286,7 @@ extern "C" int mactak_commo_add_streaming(mactak_commo *shim, int transport,
                                           const uint8_t *cert, size_t cert_len,
                                           const uint8_t *ca, size_t ca_len,
                                           const char *cert_password, const char *ca_password,
+                                          int legacy_tls,
                                           char *endpoint, size_t endpoint_len,
                                           char *err, size_t errlen) {
     if (!shim || !host) {
@@ -313,7 +315,7 @@ extern "C" int mactak_commo_add_streaming(mactak_commo *shim, int transport,
             ssl ? cert : nullptr, ssl ? cert_len : 0,
             ssl ? ca : nullptr, ssl ? ca_len : 0,
             ssl ? cert_password : nullptr, ssl ? ca_password : nullptr,
-            nullptr, nullptr, &rc);
+            nullptr, nullptr, &rc, legacy_tls != 0);
         if (!iface) {
             setError(err, errlen, std::string("addStreamingInterface: ") + resultName(rc));
             return -1;
@@ -607,7 +609,7 @@ extern "C" int mactak_commo_enroll_init(mactak_commo *shim, const char *host, in
                                         const uint8_t *ca, size_t ca_len, const char *ca_password,
                                         const char *identity_password, const char *trust_password,
                                         const char *key_password, int key_bits, const char *version,
-                                        int *enrollment, char *err, size_t errlen) {
+                                        int legacy_tls, int *enrollment, char *err, size_t errlen) {
     if (!shim || !host || !user || !password || !enrollment || !identity_password
         || !trust_password || !key_password) {
         setError(err, errlen, "enrollment needs a host, a user, a password, three passwords and an id");
@@ -623,7 +625,7 @@ extern "C" int mactak_commo_enroll_init(mactak_commo *shim, const char *host, in
         CommoResult rc = shim->commo->enrollmentInit(
             enrollment, host, port, verify_host != 0, user, password, use_token != 0,
             ca, ca_len, ca_password, identity_password, trust_password, key_password,
-            key_bits, version ? version : "");
+            key_bits, version ? version : "", legacy_tls != 0);
         if (rc == COMMO_SUCCESS)
             return 0;
         setError(err, errlen, std::string("enrollmentInit: ") + resultName(rc));
@@ -675,7 +677,7 @@ size_t collect(char *data, size_t size, size_t count, void *context) {
 extern "C" int mactak_commo_https_get(const char *url, const char *user, const char *password,
                                       const uint8_t *ca_pem, size_t ca_len, int verify_host,
                                       const uint8_t *client_p12, size_t client_len,
-                                      const char *client_password,
+                                      const char *client_password, int legacy_tls,
                                       size_t max_bytes, long timeout_s,
                                       long *status, uint8_t **body, size_t *body_len,
                                       char *content_type, size_t content_type_len,
@@ -701,6 +703,14 @@ extern "C" int mactak_commo_https_get(const char *url, const char *user, const c
     curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &ca);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verify_host ? 2L : 0L);
+    // commo's crypto floor (ADR 0001, tlsfloor.h), as on its own TLS: TLS 1.2
+    // at least, its groups, and forward-secret AEAD TLS 1.2 suites, or 5.5's
+    // list when the server's legacy TLS compatibility switch is on. TLS 1.3
+    // suites stay OpenSSL's.
+    curl_easy_setopt(curl, CURLOPT_SSLVERSION, static_cast<long>(CURL_SSLVERSION_TLSv1_2));
+    curl_easy_setopt(curl, CURLOPT_SSL_EC_CURVES, MACTAK_TLS_GROUPS);
+    curl_easy_setopt(curl, CURLOPT_SSL_CIPHER_LIST,
+                     legacy_tls ? MACTAK_LEGACY_TLS12_CIPHERS : MACTAK_TLS12_CIPHERS);
     curl_easy_setopt(curl, CURLOPT_URL, url);
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);

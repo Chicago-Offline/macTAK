@@ -614,6 +614,15 @@ jobs:
         if: needs.changes.outputs.changed == 'true'
         run: bash dev/g4/test/dted.sh dev/g2/build/dted
 
+      - name: Check the MVT resolvers' parse as in 5.5 (dev/g4/test/mvt.sh)
+        # G4.4b's gate: 5.5 registers no "MVT" feature provider, so the
+        # engine doesn't parse a vector MBTiles as MVT and neither MVT
+        # resolver matches; with the engine's MvtFeatureDataSource registered
+        # (the control) the fixture parses, and raster, DRW, empty and
+        # missing files still don't
+        if: needs.changes.outputs.changed == 'true'
+        run: bash dev/g4/test/mvt.sh dev/g2/build/mvt
+
       - name: Imagery and elevation can't reach the network (issue 155)
         # hostile rasters (a /vsicurl VRT, a GeoTIFF with a VRT .ovr, a
         # GDAL_WMS file) aimed at a loopback listener: stock GDAL must fetch,
@@ -686,6 +695,7 @@ jobs:
             dev/g2/build/feature-details/
             dev/g2/build/falconview/
             dev/g2/build/dted/
+            dev/g2/build/mvt/
             dev/g2/build/render-basemap.png
             dev/g2/build/render-geotiff.png
             dev/g2/build/render-elevation.png

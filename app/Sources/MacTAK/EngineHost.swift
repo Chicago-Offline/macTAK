@@ -229,6 +229,13 @@ final class EngineHost: ObservableObject {
         return engine.msAccessHasRows(path: path, table: table)
     }
 
+    /// Whether the engine parses `path` as feature content with `hint`, for
+    /// the MVT resolvers (G4.4b); false until the engine runs.
+    func featureContentParses(_ path: String, hint: String) -> Bool {
+        guard state == .running, let engine else { return false }
+        return engine.featureContentParses(path: path, hint: hint)
+    }
+
     var markerEngine: EngineBridge? {
         guard state == .running, let engine, engine.markersReady else { return nil }
         return engine

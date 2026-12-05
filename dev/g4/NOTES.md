@@ -153,12 +153,14 @@ the app.
   formats (G4.2a fixed GML and FlatGeobuf):
   - **No GML driver.** #168 (GML with schema downloads and `.gfs`
     writing off) was closed as deferred to its milestone, not done.
-  - **No MVT driver.** 5.5 reads `.mvt` and `.mbtiles` through the
-    engine's `MVTFeatureDataSource` over GDAL's MVT driver.
+  - **No MVT driver.** This plan assumed 5.5 reads `.mvt` and
+    `.mbtiles` through the engine's `MVTFeatureDataSource` over GDAL's
+    MVT driver. It doesn't: 5.5 registers no "MVT" provider, and vector
+    MBTiles go in as imagery (§G4.4b as built). The driver isn't needed.
   - **FlatGeobuf is still built and allowed.** #156, which drops it,
     was also closed as deferred.
 
-  G4.2a and G4.4b fix these.
+  G4.2a fixed GML and FlatGeobuf.
 - Data-package import for server connections (G3.2b, `DataPackage.swift`).
 - The CoT model, marker and route importers, and StateSaver (G3.4a,
   G3.9, G3.10).
@@ -175,10 +177,10 @@ the app.
 | **G4.1** | the import pipeline: the overlay store behind the facade, the resolver port, the Import Manager with 5.5's four sources | a fixture imported at runtime draws, survives a relaunch, and is gone when removed (CI pixel gate); resolver rule tests; hand check |
 | G4.2 | OGR overlays: KML/KMZ, GPX (with GPX routes), SHP(Z), GeoJSON(Z), GML(Z); GeoPackage; feature details and editing | a pixel gate per format family; `make test-gdal-network` over the import path |
 | G4.3 | FalconView DRW and LPT | a pixel gate |
-| G4.4 | elevation and tiles: DTED cells and zipped DTED; MVT (`.mvt`, `.mbtiles`) | elevation at a point after import; an MVT pixel gate |
+| G4.4 | elevation and tiles: DTED cells and zipped DTED; the MVT resolvers (`.mvt`, `.mbtiles`), which never match in 5.5 | elevation at a point after import; the MVT resolvers' parse answers as in 5.5 |
 | G4.5 | CoT files; mission packages, import and export | a CoT file's marker on the map; an export → import round trip in CI |
 | G4.6 | user icon sets, with 5.5's five default sets | an icon-set point's pixels (CI) |
-| G4.7 | the rest of 5.5's resolvers: imagery (layers, GRG, tilesets, KMZ packages), JPEG and video, TXT/XML, contact CSV, SQLite, JSON prefs, support info, APK and INFZ | a test per resolver; an imagery pixel gate; a JPEG's point on the map |
+| G4.7 | the rest of 5.5's resolvers: imagery (layers, with vector MBTiles, GRG, tilesets, KMZ packages), JPEG and video, TXT/XML, contact CSV, SQLite, JSON prefs, support info, APK and INFZ | a test per resolver; an imagery pixel gate; a JPEG's point on the map |
 | G4.8 | export: 5.5's `ExporterManager` and the Overlay Manager's multi-select Export to KML, KMZ, SHP, GPX and mission packages | export → import round trips per format (CI) |
 | Exit | `make g4-exit`: the fixture set imported from a clean start, compared with ATAK 5.5 running in an Android emulator | overlays, items and elevation match 5.5's for the same files; the owner watches |
 
@@ -290,8 +292,11 @@ behind the facade. Gate: a pixel gate.
   `DTEDZCallback`: cells unpacked into `DTED/` and served as G2 serves
   DTED today. Gate: the elevation at a known point after the import.
 - **b `g4/mvt`.** `ImportMVTResolver` for `.mvt` and `.mbtiles`, through
-  the MVT content source. GDAL's MVT driver is built and allowed for
-  it, and `make test-gdal-network` covers it. Gate: a pixel gate.
+  the MVT content source. Changed by what 5.5 does (owner, 2026-12-05):
+  5.5 registers no "MVT" provider, so neither resolver matches, and a
+  vector `.mbtiles` goes to `ImportLayersResolver` (G4.7a). G4.4b ports
+  the resolvers as they are, with no GDAL MVT driver. Gate: the
+  resolvers' parse answers as in 5.5 (§G4.4b as built).
 
 #### G4.5, CoT and mission packages
 
@@ -321,7 +326,9 @@ Each resolver is ported with its matching rules and destination, in
 
 - **a `g4/imagery-import`.** Imagery:
   - `ImportLayersResolver` into the raster store, as G2's basemaps use
-    it;
+    it, vector MBTiles included: 5.5 draws those with takkernel's
+    `GLVectorTiles` and its OMT and RBT styles (§G4.4b as built). Its
+    pixel gate covers G4.4b's `mvt-line.mbtiles`;
   - `ImportGRGResolver`;
   - `ImportTilesetResolver` into `layers/`;
   - `ImportKMZPackageResolver`, for KMZs holding more than one kind of
@@ -390,8 +397,9 @@ real file of each:
   G4.3's PR. The owner picks among them before any is checked in. None
   turned up (GitHub, Peregrine, Falconvert and Excel2FV hold none), so
   macTAK writes its own with Jackcess (owner, 2026-12-02; §G4.3 as built).
-- **MVT:** tiles generated from an existing GeoJSON fixture with an open
-  tool, in G4.4b's PR.
+- **MVT:** `mvt-line.mbtiles`, `overlay-line.geojson`'s line as vector
+  tiles, written by GDAL's MBTiles driver (`mvt/make-mvt.sh`), in G4.4b's
+  PR.
 
 The exit's fixture set (§The exit, a) reuses these.
 
@@ -1636,6 +1644,79 @@ and a cell is capped at 1 GB inflated.
   match and filter, the callback's names and notices, an archive that
   won't open, the resolvers' places and names in `GetKernelSorters`, and
   both through the import task. `ImportResolverTests` counts 16 sorters.
+
+## G4.4b as built (`g4/mvt`)
+
+5.5's MVT import, read from `gov.tak.api.importfiles`' `ImportMVTResolver`,
+`ImportFilesTask.GetKernelSorters`, the app's `MvtSpatialDb`,
+`MvtContentHandler`, `MvtContentResolver` and `WktMapComponent`, takkernel's
+`FeatureDataSourceContentFactory` (Java), `FeatureDataSource2.cpp`'s
+registry, `MVTFeatureDataSource`, `MBTilesInfo`, `AtakMapView` and
+`GLVectorTiles`, and takkernel's `VERSION.md`.
+
+**What 5.5 does, which the plan got wrong.** `ImportMVTResolver.match`
+takes a name ending in its extension (`.mvt`, or `.mbtiles` for the second
+entry) and then needs `FeatureDataSourceContentFactory.parse(file, "MVT")`
+to give content, catching any throw as no match. Nothing in 5.5 registers
+a provider named "MVT":
+
+- `AtakMapView` registers FalconView (priority 2) and OGR (1) only. It
+  imports `MvtFeatureDataSource` and never uses it, and no other call to
+  `FeatureDataSourceContentFactory.register` or
+  `FeatureDataSourceFactory_registerProvider` exists in the app or
+  takkernel outside tests.
+- With a hint, the engine's registry looks the provider up by name (exact,
+  then case-insensitive) and then in the legacy registry by name. It
+  doesn't try the other providers, so the parse is null.
+- takkernel 6.11.0 marks `MVTFeatureDataSource` obsolete ("Vector Tile
+  support for Java runtimes based on `TileMatrix` framework"), and the
+  Java class is `@Deprecated`.
+
+So neither resolver ever matches in 5.5. A vector `.mbtiles` falls through
+to `ImportLayersResolver`, which `GetKernelSorters` adds near the end; it
+goes into `imagery/`, and takkernel draws it with `GLVectorTiles` (a
+`GLMapLayerSpi3` that `Layers` registers), styled with its OMT or RBT
+defaults. A bare `.mvt` matches nothing. GDAL's MVT driver is used only by
+the obsolete `MVTFeatureDataStore` path, so macTAK doesn't need it. The
+owner chose to follow 5.5 (2026-12-05): G4.4b ports the resolvers as they
+are, and vector MBTiles come with `ImportLayersResolver` in G4.7a.
+
+**The engine:** `EngineBridge.featureContentParses(path, hint)` is 5.5's
+parse and close, false on a throw. `RenderSmoke --feature-parses FILE
+HINT` prints its answer, and `--register-mvt` registers the engine's
+`MvtFeatureDataSource` first, for the gate's control leg only.
+
+**The resolvers** (`MacTAKComms/ImportFiles/ImportMVTResolvers.swift`),
+after LPT in 5.5's order: `ImportMVTResolver` for `.mvt` and again for
+`.mbtiles`, both "Mapbox Vector Tiles" (`R.string.mvt_file`), content type
+`MVT`, MIME `application/vnd.mapbox-vector-tile`, into `overlays/`. They
+ask the engine (`ImportResolvers.featureContentParses`, on the main thread,
+as the DRW query does); with no engine, neither matches. The MVT content
+source takes 5.5's `ic_mvt` icon (xhdpi, in
+`dev/g2/render/resources/res/drawable`).
+
+**The fixture:** `dev/g4/fixtures/mvt-line.mbtiles`, `overlay-line.geojson`'s
+red line as one vector layer `line` at zooms 10–14 (metadata `format`
+`pbf`, which `MBTilesInfo` reads as vector). `mvt/make-mvt.sh` writes it
+with GDAL 3.13.3's MBTiles driver, byte for byte the same on every run.
+
+**Gate:**
+
+- `dev/g4/test/mvt.sh` (CI):
+  - 5.5: the engine as the app sets it up. The fixture and an MBTiles
+    whose metadata says raster don't parse as MVT;
+  - control: with `--register-mvt`, the fixture parses, while the raster
+    one, a DRW, an empty file and a missing one don't.
+- A/B: with `MvtFeatureDataSource` registered in `LayerStore.
+  registerProviders`, as 5.5 doesn't, the 5.5 leg read "mvt-line.mbtiles
+  MVT: yes" and the gate failed.
+- `MVTResolverTests` (5): the match (only the resolver's own extension
+  asks the engine, with the hint `MVT`), no match without a parse or an
+  engine, the resolvers' places and names in `GetKernelSorters`, the
+  icon, and a `.mbtiles` through the import task: refused as in 5.5, and
+  imported to the store with the `MVT` hint when the parse answers yes.
+  `ImportResolverTests` counts 18 sorters and names a class 5.5 lists
+  twice by its extension; `FalconViewResolverTests` has MVT after LPT.
 
 ## Traps
 

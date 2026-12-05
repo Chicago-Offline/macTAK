@@ -377,6 +377,26 @@ public final class EngineBridge {
     }
 
     /**
+     * The MVT resolvers' check (G4.4b): whether 5.5's {@code
+     * FeatureDataSourceContentFactory.parse(file, hint)} gives content.
+     * 5.5 catches any throw there and answers no match; so does this. With
+     * the hint "MVT" it is false in 5.5 and here alike: neither registers a
+     * provider by that name (dev/g4/NOTES.md §G4.4b as built).
+     */
+    public static boolean featureContentParses(String path, String hint) {
+        com.atakmap.map.layer.feature.FeatureDataSource.Content content = null;
+        try {
+            content = com.atakmap.map.layer.feature.FeatureDataSourceContentFactory
+                    .parse(new java.io.File(path), hint);
+            return content != null;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (content != null) content.close();
+        }
+    }
+
+    /**
      * The File Overlays rows, eight fields each: path, type, root folder,
      * shown ("1"/"0"), child count, descendant count, the file's bounds
      * "minX,minY,maxX,maxY" or "", and whether a feature meets the box west,

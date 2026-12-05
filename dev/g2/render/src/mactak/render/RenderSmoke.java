@@ -134,6 +134,11 @@ public final class RenderSmoke {
       + "  --access-rows FILE TABLE  print whether the Access database FILE has a row in TABLE,\n"
       + "                as the DRW and LPT resolvers ask (G4.3, EngineBridge.msAccessHasRows;\n"
       + "                repeatable)\n"
+      + "  --feature-parses FILE HINT  print whether the engine parses FILE as feature content\n"
+      + "                with HINT, as the MVT resolvers ask (G4.4b, EngineBridge.\n"
+      + "                featureContentParses; repeatable)\n"
+      + "  --register-mvt  register the engine's MvtFeatureDataSource first, which 5.5 never\n"
+      + "                does: the MVT gate's control leg (G4.4b)\n"
       + "  --edit KIND TARGET WHAT VALUE  open the style editor (G4.2c3) on a feature (KIND\n"
       + "                feature, TARGET its name), a row's edit button (row, FILE:FOLDER/FOLDER)\n"
       + "                or a content source's list (type, its type), print its state, make\n"
@@ -230,6 +235,8 @@ public final class RenderSmoke {
         final java.util.List<double[]> featureHits = new java.util.ArrayList<>();
         final java.util.List<String[]> metadataEntries = new java.util.ArrayList<>();
         final java.util.List<String[]> accessRows = new java.util.ArrayList<>();
+        final java.util.List<String[]> featureParses = new java.util.ArrayList<>();
+        boolean registerMvt = false;
         final java.util.List<String[]> featureEdits = new java.util.ArrayList<>();
         final java.util.List<RunExpectation> editedRuns = new java.util.ArrayList<>();
         final java.util.List<PickExpectation> picks = new java.util.ArrayList<>();
@@ -286,6 +293,8 @@ public final class RenderSmoke {
                     case "--hit-feature": featureHits.add(parseLatLon(args[++i])); break;
                     case "--metadata-entry": metadataEntries.add(new String[] {args[++i], args[++i]}); break;
                     case "--access-rows": accessRows.add(new String[] {args[++i], args[++i]}); break;
+                    case "--feature-parses": featureParses.add(new String[] {args[++i], args[++i]}); break;
+                    case "--register-mvt": registerMvt = true; break;
                     case "--edit": featureEdits.add(new String[] {args[++i], args[++i], args[++i], args[++i]}); break;
                     case "--expect-edited-run": editedRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--expect-ground": picks.add(PickExpectation.parseGround(args[++i])); break;
@@ -707,6 +716,8 @@ public final class RenderSmoke {
         }
         for (String[] e : metadataEntries) printMetadataEntry(e[0], e[1]);
         for (String[] q : accessRows) printAccessRows(q[0], q[1]);
+        if (registerMvt && !featureParses.isEmpty()) registerMvt();
+        for (String[] q : featureParses) printFeatureParses(q[0], q[1]);
         boolean heightsHold = true;
         for (ElevationChecks.Height e : heights)
             heightsHold &= e.check();
@@ -969,6 +980,30 @@ public final class RenderSmoke {
         final boolean rows = mactak.engine.EngineBridge.msAccessHasRows(file, table);
         System.out.println("render-smoke: access-rows " + new File(file).getName() + " " + table + ": "
                 + (rows ? "yes" : "no"));
+    }
+
+    /**
+     * {@code --register-mvt}: the MVT gate's control leg registers the
+     * engine's "MVT" provider, which 5.5 never does, to show the fixture is
+     * a vector MBTiles the engine would read. takkernel deprecates the class
+     * (6.11.0, "Obsolete legacy MVTFeatureDataSource").
+     */
+    @SuppressWarnings("deprecation")
+    private static void registerMvt() {
+        com.atakmap.map.layer.feature.FeatureDataSourceContentFactory.register(
+                new com.atakmap.map.formats.mapbox.MvtFeatureDataSource());
+        System.out.println("render-smoke: registered MvtFeatureDataSource (5.5 doesn't)");
+    }
+
+    /**
+     * {@code --feature-parses FILE HINT}: the MVT resolvers' check
+     * (EngineBridge.featureContentParses): "render-smoke: feature-parses NAME
+     * HINT: yes" or "... no".
+     */
+    private static void printFeatureParses(String file, String hint) {
+        final boolean parses = mactak.engine.EngineBridge.featureContentParses(file, hint);
+        System.out.println("render-smoke: feature-parses " + new File(file).getName() + " " + hint + ": "
+                + (parses ? "yes" : "no"));
     }
 
     /** The names of the feature rows {@code r}, in order: "a, b", or "none". */

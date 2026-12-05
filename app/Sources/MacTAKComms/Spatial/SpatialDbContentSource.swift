@@ -120,9 +120,9 @@ public struct SpatialDbContentSource: Sendable, Equatable {
         type: "drw", groupName: "DRW", contentType: "DRW", iconPath: OverlayTree.drawable("ic_falconview_drw"),
         fileMimeType: "application/x-msaccess",
         extensions: [".drw"], zipEntryExtension: nil, provider: "falconview", zipProvider: nil)
-    // MvtSpatialDb's icon is an Android resource (ic_mvt): G4.4b brings it
+    // MvtSpatialDb's icon is an Android resource too (G4.4b)
     public static let mvt = SpatialDbContentSource(
-        type: "MVT", groupName: "Mapbox Vector Tiles", contentType: "MVT", iconPath: nil,
+        type: "MVT", groupName: "Mapbox Vector Tiles", contentType: "MVT", iconPath: OverlayTree.drawable("ic_mvt"),
         fileMimeType: "application/vnd.mapbox-vector-tile",
         extensions: [".mvt", ".mbtiles"], zipEntryExtension: nil, provider: "MVT", zipProvider: nil)
 

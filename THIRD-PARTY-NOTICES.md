@@ -11819,7 +11819,7 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## xz (liblzma) — 5.8.4
+## xz (liblzma) — 5.8.5
 
 - SPDX / terms: 0BSD
 - Origin: https://tukaani.org/xz/

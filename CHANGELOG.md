@@ -273,7 +273,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   network canaries' control and the fixture scripts' tool; both canaries
   (`make test-gdal-network`, `dev/g2/render/test/gdal-network.sh`) pass
   on it.
-- The xz pin moves to 5.8.5 (`Brewfile.lock.json`), Homebrew's new
+- The xz pin moves to 5.8.5 (`Brewfile.lock.json`, #325), Homebrew's new
   release. It had failed the freshness check and stopped every engine
   build at the pin check (first seen on #324). The app ships xz's
   liblzma, which the engine loads through Homebrew's libtiff under

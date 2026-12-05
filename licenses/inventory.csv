@@ -19,7 +19,7 @@ homebrew:protobuf,Protocol Buffers,36.2,BSD-3-Clause,https://github.com/protocol
 homebrew:sqlite,SQLite,3.54.1,blessing,https://www.sqlite.org,Contents/Frameworks/libsqlite3.dylib,libsqlite3,,sqlite-blessing.txt,the one runtime for engine + GDAL + PROJ + SpatiaLite
 homebrew:uriparser,uriparser,1.0.3,BSD-3-Clause,https://uriparser.github.io/,Contents/Frameworks/liburiparser.1.dylib,liburiparser,,uriparser-license.txt,libKML dependency
 homebrew:webp,libwebp (+SharpYUV),1.6.0,BSD-3-Clause,https://chromium.googlesource.com/webm/libwebp,Contents/Frameworks/libwebp.7.dylib + libsharpyuv.0.dylib,libwebp;libsharpyuv,,libwebp-license.txt,
-homebrew:xz,xz (liblzma),5.8.4,0BSD,https://tukaani.org/xz/,Contents/Frameworks/liblzma.5.dylib,liblzma,,0bsd.txt,only liblzma (0BSD) ships; the GPL xz CLI does not
+homebrew:xz,xz (liblzma),5.8.5,0BSD,https://tukaani.org/xz/,Contents/Frameworks/liblzma.5.dylib,liblzma,,0bsd.txt,only liblzma (0BSD) ships; the GPL xz CLI does not
 homebrew:zstd,zstd,1.5.7,BSD-3-Clause OR GPL-2.0-only (plus BSD-2-Clause and MIT),https://github.com/facebook/zstd,Contents/Frameworks/libzstd.1.dylib,libzstd,,zstd-license.txt,the BSD-3-Clause option is the one taken
 deps:gdal,GDAL,3.13.3,MIT,https://github.com/OSGeo/gdal/releases/download/v3.13.3/gdal-3.13.3.tar.gz,Contents/Frameworks/libgdal.39.dylib + Resources/engine/gdal data,libgdal.,,gdal-license.txt,built by dev/deps/build-deps.sh from the deps.lock-pinned tarball; LICENSE.TXT covers all bundled driver licenses
 deps:proj,PROJ,9.9.0,MIT,https://github.com/OSGeo/PROJ/releases/download/9.9.0/proj-9.9.0.tar.gz,Contents/Frameworks/libproj.25.dylib + Resources/engine/proj (proj.db),libproj.,,proj-copying.txt,built by dev/deps/build-deps.sh from the deps.lock-pinned tarball

@@ -289,13 +289,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the map's importers run there
         if let packages = missionPackages {
             let items = connections.items
-            packages.env.importCot = { xml in
-                let take = { MainActor.assumeIsolated { items.importPackaged(xml) } }
-                return Thread.isMainThread ? take() : DispatchQueue.main.sync(execute: take)
-            }
-            packages.env.hasMapItem = { uid in
-                let find = { MainActor.assumeIsolated { items.hasItem(uid) } }
-                return Thread.isMainThread ? find() : DispatchQueue.main.sync(execute: find)
+            packages.env.importCot = { xml in Self.onMain { items.importPackaged(xml) } }
+            packages.env.hasMapItem = { uid in Self.onMain { items.hasItem(uid) } }
+            // what a package built here writes and lists (G4.5c)
+            let units = self.units, host = self.host
+            packages.env.exportCot = { uid in Self.onMain { items.packageEvent(uid, style: units.rangeBearingStyle) } }
+            packages.env.describeMapItem = { uid in Self.onMain { items.packageDescription(uid) } }
+            packages.env.routePoints = { uid in Self.onMain { items.routePointCount(uid) } }
+            packages.env.fileContent = { file in
+                Self.onMain { host.fileOverlays?.contentInfo(path: file.standardizedFileURL.path) }
             }
             packages.toast = { [networkUI] text in Task { @MainActor in networkUI.toast(text) } }
             packages.alert = { title, message in
@@ -426,6 +428,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The script `--exit-script FILE` names; the app quits if it can't be read.
+    /// `body` on the main actor, from any thread (a data package's tasks
+    /// run off it, and the map's items live there).
+    nonisolated static func onMain<T>(_ body: @MainActor () -> T) -> T {
+        if Thread.isMainThread { return MainActor.assumeIsolated { body() } }
+        return withoutActuallyEscaping(body) { body in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { body() } }
+        }
+    }
+
     private static func exitScript() -> ExitScript? {
         let arguments = CommandLine.arguments
         guard let flag = arguments.firstIndex(of: "--exit-script") else { return nil }

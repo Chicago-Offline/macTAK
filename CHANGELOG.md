@@ -96,6 +96,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- Data package building (G4.5c, part 1), as ATAK 5.5 does it: a package
+  of map items (markers, routes, range and bearing lines) and files is
+  written as a zip ATAK reads, kept in `tools/datapackage` and recorded
+  as saved here, without being unpacked again. A package built here and
+  imported on another map gives back the same items and files. The Data
+  Packages list that builds them comes next (G4.5c, part 2); sending a
+  package, downloading one from a server, the transfer log and lasso
+  selection come with G5.
 - Data package import (G4.5b), as ATAK 5.5 does it. A data package
   (`.zip` or `.dpk` with a manifest), or a zip that is nothing else, is
   copied into `tools/datapackage` and unpacked: its overlays, markers and

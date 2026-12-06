@@ -344,6 +344,17 @@ public final class FileOverlays: ObservableObject {
         return out
     }
 
+    /// FileOverlayContentHandler for a stored file (G4.5c, a data package's
+    /// file): its name, its content source's type (getContentType) and
+    /// whether it is shown; nil when the store hasn't the file.
+    public func contentInfo(path: String) -> FileContentInfo? {
+        guard let flat = engine?.overlayRoots(box: nil) else { return nil }
+        let rows = Self.parseRoots(flat).filter { $0.row.path == path }
+        guard let first = rows.first else { return nil }
+        return FileContentInfo(title: URL(fileURLWithPath: path).lastPathComponent, contentType: first.type,
+                               visible: rows.contains { $0.row.visible })
+    }
+
     /// Shows or hides a whole file's overlay.
     public func setVisible(path: String, _ visible: Bool) {
         guard visibilityByPath()[path] != nil else { return }

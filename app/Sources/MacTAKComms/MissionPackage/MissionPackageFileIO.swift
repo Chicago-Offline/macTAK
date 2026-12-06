@@ -48,7 +48,7 @@ public final class MissionPackageFileIO: ImportListener, @unchecked Sendable {
     public let env: MissionPackageEnvironment
     private let registry: ImportResolverCallbackRegistry
     /// This client's callsign, for the store's user name.
-    private let callsign: @Sendable () -> String
+    let callsign: @Sendable () -> String
     public var alert: Alert?
     /// Toast.LENGTH_LONG.
     public var toast: (@Sendable (String) -> Void)?

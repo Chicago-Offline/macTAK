@@ -316,7 +316,24 @@ behind the facade. Gate: a pixel gate.
 - **c `g4/mission-package-export`.** 5.5's data-package export of
   chosen items and files, with a manifest, and the Data Packages list
   (`MissionPackageMapOverlay`) of the packages imported and built.
-  Gate: export → import round trip in CI.
+  Gate: export → import round trip in CI. Split in three PRs (owner,
+  2026-12-06):
+  - **c1 `g4/mission-package-builder`:** `MissionPackageBuilder`,
+    `CompressionTask` and the package model (`MissionPackageListGroup`,
+    `MissionPackageManifestAdapter`, `getUiPackages`); the round trip
+    gate (§G4.5c1 as built);
+  - **c2 `g4/data-packages-list`:** the Data Packages list in the
+    Overlay Manager: create, add items (File Select, and the Overlay
+    Manager's Multi-Select), save, delete (leave or remove contents),
+    extract or remove an item, the edit and new-package name dialogs
+    (`MissionPackageExportMarshal`'s flow, which G4.8's export reuses);
+  - **c3 `g4/map-select-tool`:** `MapItemSelectTool`, adding items by
+    clicking them on the map.
+
+  Moved to G5 (owner, 2026-12-06): a package's Send, the server
+  download (`MissionPackageQueryResultView`), the transfer log
+  (`FileTransferLogView`) and the lasso (`LassoSelectionReceiver`, which
+  needs 5.5's `RegionShapeTool`).
 
 #### G4.6, user icon sets
 
@@ -1902,6 +1919,66 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
   - a failed extraction's toast and alert.
 - **A/B:** without `MissionPackageCallback` registered, the zipped-shapefile resolver took the fixture into `overlays/` and nothing was extracted, so the gate test failed.
 - **Other tests:** `ImportResolverTests` now counts 22 sorters and names the non-strict resolver.
+
+## G4.5c1 as built (`g4/mission-package-builder`)
+
+5.5's data package building. Read from the `missionpackage` package (`file.MissionPackageBuilder`, `file.task.CompressionTask`, `MissionPackageFileIO.save`, `file.MissionPackageManifest`, `MissionPackageContents`, `MissionPackageManifestAdapter`, `ui.MissionPackageListGroup` and its list items, `MissionPackageUtils.getUiPackages`, the overlay's `onMissionPackageTaskComplete`), and `FileOverlayContentHandler`.
+
+**What 5.5 does.**
+
+- **Adding to a package.**
+  - A map item goes in as `<uid>/<uid>.cot`, with its uid, `isCoT`, and the name its list shows. Adding one that is already there replaces it, and the package then counts as modified even if nothing else changed (`invalidate`).
+  - A file goes in as `<md5 of its absolute path>/<its name>`, with its local path, the uid it is attached to, and what the app's content handler says of it: title, content type and visibility. The package itself isn't added, and a file already in it isn't added twice.
+- **Modified.** A package is modified while its manifest differs from the baseline it was loaded or last saved as: version, path, last saved path, configuration and contents. A successful save rebases it.
+- **Building** (`MissionPackageBuilder`):
+  - the zip is written as `<path>.new.tmp`, then replaces the package;
+  - `MANIFEST/manifest.xml` goes first, as sent (`toXml(false)`, so no local paths), with the comment "Created by ATAK. Mission Package version 2";
+  - then each content in order, ignored ones too: a map item as its CoT now (`CotEventFactory.createCotEvent`), a file from its local path;
+  - a content that can't be written is skipped with a warning: a missing file, the package itself, an item no longer on the map. An entry name already written isn't written twice;
+  - when an item has gone from the map, its CoT is copied from the package being replaced (`<path>.orig.tmp`, entry `<uid>/<uid>.cot`).
+- **Saving** (`CompressionTask` with persist, `MissionPackageFileIO.save`):
+  - a rename's old file is deleted first;
+  - the package goes into the file store *before* it is built, so the data package watcher leaves it alone (G4.5b);
+  - once built, the row records this callsign, the package name, size, time, sha256, and the manifest with local paths (`toXml(true)`);
+  - "Failed to create Package: <path>" is toasted when no file came of it.
+- **The list's packages** (`getUiPackages`): the store's saved packages still on disk, each from the manifest it was extracted or saved with, under who sent or saved it.
+- **Size estimates** (`estimateMapItemSize`): 768 bytes a map item, plus 140 a route point (70 a polyline point, but macTAK draws no polylines yet).
+
+**The port**, in `MacTAKComms/MissionPackage/`:
+
+- `MissionPackageBuilder.swift`: the builder, `CompressionTask.compress`, and `MissionPackageFileIO.save`, which runs off the caller's thread and returns the manifest with its last saved path set.
+- `MissionPackageListGroup.swift`: the group, its two kinds of item, and the adapter.
+- Additions to the manifest: remarks, rename, add, remove, sizes, and 5.5's equality.
+- `FileInfo.sha256sum` and `readFile()`.
+- `ZipFileWriter` now streams into a file: an entry is read and deflated 1 MB at a time, then its local header is patched. Its memory mode stays for G4.5b's plain zips.
+- `MapItems`:
+  - `packageEvent`: a marker as Send writes it, a route as 5.5 writes it, a line in the unit style;
+  - `packageDescription` and `routePointCount`.
+- `FileOverlays.contentInfo(path:)`: `FileOverlayContentHandler`'s title (the file name), content type and visibility.
+- **App wiring.** The app wires these into the package environment, running each call on the main thread (`MacTAKApp.onMain`).
+
+**Not as 5.5:**
+
+- **Contacts.** A contact has no CoT here, since macTAK doesn't keep a contact's event, so it is skipped with "Failed to find MapItem". Its row still describes it.
+- **Content handlers.** Only the File Overlays answer for a file. 5.5's other handlers (GeoPackage, imagery and the rest) answer as their imports grow one.
+- **Zip files.** 5.5 copies a zip file to a tmp directory on the same root before adding it, an Android storage quirk. Here it is read where it is.
+- **Hashtags.** 5.5 copies the remarks' hashtags onto each item; macTAK has no hashtags yet.
+- **Progress and cancel** come with c2's dialog. The list's caches (`missionPackageListGroupCache`) aren't ported: the list is rebuilt from the store.
+
+**Gate:**
+
+- **`MissionPackageExportTests`** (7 tests):
+  - contents added as 5.5 adds them;
+  - a file named by its path's MD5, with what its handler says;
+  - a group modified until rebased;
+  - the streaming writer, read back by `ZipArchive` and tested clean by Info-ZIP's `unzip -t`;
+  - the builder's zip, warnings, copied CoT, and a failed build leaving the old package;
+  - **the round trip:** a package built from a marker, a route, a range and bearing line from the marker, a KML and the marker's attachment is saved, stored under the callsign with its sha256, listed, and not extracted by its own watcher. Imported on a second map through the Import Manager's task, the marker, route and line (tied to the marker again), the KML and the attachment all come back;
+  - a rename deleting the old file, and a failed save's toast.
+- **A/B:**
+  - with the builder given no CoT, the round trip loses the marker, route and line (3 checks fail);
+  - without the row written before building, the saved package isn't recorded (the gate fails).
+  - The order itself (row before zip) isn't A/B'd: the watcher waits a settled second before it looks, and the row is written within it.
 
 ## Traps
 

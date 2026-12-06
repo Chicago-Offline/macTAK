@@ -148,6 +148,31 @@ public final class MapItems {
         markers[uid] != nil || contacts[uid] != nil || uid == selfUID
     }
 
+    /// CotEventFactory.createCotEvent, for a data package (G4.5c): the
+    /// item's CoT as it is now, as Send writes it (a marker timed now, a
+    /// route as 5.5 writes it, a line in `style`); nil when no marker,
+    /// route or line has the uid, or a line's end has no place. A contact
+    /// has none: macTAK doesn't keep its event.
+    public func packageEvent(_ uid: String, style: RangeBearing.Style, at now: Date = Date()) -> String? {
+        if let marker = markers[uid] { return ServerConnections.outgoing(marker.event, at: now).xml() }
+        if let route = routes[uid] { return routeEvent(route, at: now).xml() }
+        if let line = rangeBearing[uid] { return lineEvent(line)?(style, now).xml() }
+        return nil
+    }
+
+    /// What a data package's list shows for an item (its type and
+    /// ATAKUtilities.getDisplayName); nil when nothing has the uid.
+    public func packageDescription(_ uid: String) -> MapItemDescription? {
+        if let marker = markers[uid] { return MapItemDescription(type: marker.type, title: marker.label ?? uid) }
+        if let route = routes[uid] { return MapItemDescription(type: Route.type, title: route.title) }
+        if let line = rangeBearing[uid] { return MapItemDescription(type: RangeBearingEvent.type, title: line.title) }
+        if let contact = contacts[uid] { return MapItemDescription(type: contact.type, title: contact.callsign) }
+        return nil
+    }
+
+    /// A route's point count (MissionPackageManifest.estimateMapItemSize).
+    public func routePointCount(_ uid: String) -> Int? { routes[uid]?.points.count }
+
     /// MapGroup.deepFindUID: whether any item here has the uid.
     public func hasItem(_ uid: String) -> Bool {
         isMapItem(uid) || routes[uid] != nil || rangeBearing[uid] != nil

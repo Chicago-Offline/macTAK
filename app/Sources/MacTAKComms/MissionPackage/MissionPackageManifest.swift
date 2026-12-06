@@ -91,6 +91,16 @@ public struct MissionPackageContent: Sendable, Equatable {
 
     public var isValid: Bool { !manifestUid.isEmpty }
 
+    /// MissionPackageManifestAdapter.UIDToContent: <uid>/<uid>.cot, with
+    /// its uid and isCoT; nil for an empty uid.
+    public static func mapItem(_ uid: String) -> MissionPackageContent? {
+        guard !uid.isEmpty else { return nil }
+        var c = MissionPackageContent(uid + "/" + uid + ".cot")
+        c.parameters.set(parameterUID, uid)
+        c.parameters.set(parameterLocalIsCoT, "true")
+        return c
+    }
+
     public var isCoT: Bool {
         guard isValid else { return false }
         if parameters[Self.parameterLocalIsCoT]?.lowercased() == "true" { return true }
@@ -110,6 +120,7 @@ public enum ImportInstructions: Sendable, Equatable {
 public struct MissionPackageManifest: Sendable, Equatable {
     public static let parameterUID = "uid"
     public static let parameterName = "name"
+    public static let parameterRemarks = "remarks"
     public static let parameterOnReceiveImport = "onReceiveImport"
     public static let parameterOnReceiveDelete = "onReceiveDelete"
     /// MissionPackageBuilder.MANIFEST_PATH and MANIFEST_XML.
@@ -124,19 +135,58 @@ public struct MissionPackageManifest: Sendable, Equatable {
     /// The manifest's directory in the zip, with its slash; empty in a
     /// well-formed package.
     public private(set) var baseDirectory = ""
+    /// Where it was last saved, when a rename moved it (setName(name, dir)):
+    /// the next save deletes that file.
+    public var lastSavedPath: String?
+    /// MAP_ITEM_ESTIMATED_SIZE and ROUTE_POINT_ESTIMATED_SIZE: a map
+    /// item's CoT, and each point a route adds to it. (5.5's polylines add
+    /// POINT_ESTIMATED_SIZE, 70, a point; macTAK draws none yet.)
+    public static let mapItemEstimatedSize: Int64 = 768
+    public static let routePointEstimatedSize: Int64 = 140
 
     /// MissionPackageManifest(name, uid, dir): a new manifest; its path is
     /// dir/<name>.zip.
     public init(name: String?, uid: String = UUID().uuidString, dir: String?) {
         configuration.set(Self.parameterUID, uid)
         if let name, !name.isEmpty { configuration.set(Self.parameterName, name) }
-        path = (dir ?? "null") + "/" + (name ?? "null") + ".zip"
+        path = Self.fileSystemPath(dir: dir, name: name)
+    }
+
+    /// getFileSystemPath: dir/name.zip, as 5.5 concatenates them.
+    public static func fileSystemPath(dir: String?, name: String?) -> String {
+        (dir ?? "null") + "/" + (name ?? "null") + ".zip"
     }
 
     private init(path: String) { self.path = path }
 
     public var uid: String? { configuration[Self.parameterUID] }
-    public var name: String? { configuration[Self.parameterName] }
+
+    /// getName and setName(name): only the name, not the path.
+    public var name: String? {
+        get { configuration[Self.parameterName] }
+        set { if let newValue { configuration.set(Self.parameterName, newValue) } }
+    }
+
+    /// getRemarks and setRemarks.
+    public var remarks: String? {
+        get { configuration[Self.parameterRemarks] }
+        set { if let newValue { configuration.set(Self.parameterRemarks, newValue) } }
+    }
+
+    /// setName(name, dir): renamed, and so moved to dir/name.zip; the old
+    /// path is kept as the last saved one.
+    public mutating func setName(_ name: String, dir: String) {
+        lastSavedPath = path
+        self.name = name
+        path = Self.fileSystemPath(dir: dir, name: name)
+    }
+
+    /// equals: version, path, last saved path, configuration and contents
+    /// (not where the manifest sat in a zip).
+    public static func == (a: MissionPackageManifest, b: MissionPackageManifest) -> Bool {
+        a.version == b.version && a.path == b.path && a.lastSavedPath == b.lastSavedPath
+            && a.configuration == b.configuration && a.contents == b.contents
+    }
 
     public var isValid: Bool {
         configuration.list.count > 1 && configuration.has(Self.parameterName) && configuration.has(Self.parameterUID)
@@ -144,6 +194,59 @@ public struct MissionPackageManifest: Sendable, Equatable {
 
     /// getMapItems: the CoT contents not ignored.
     public var mapItems: [MissionPackageContent] { contents.filter { $0.isCoT && !$0.ignore } }
+
+    /// getFiles: the other contents not ignored.
+    public var files: [MissionPackageContent] { contents.filter { !$0.isCoT && !$0.ignore } }
+
+    public var hasMapItems: Bool { !mapItems.isEmpty }
+    public var hasFiles: Bool { !files.isEmpty }
+    /// isEmpty: no map items and no files.
+    public var isEmpty: Bool { !hasFiles && !hasMapItems }
+
+    /// addMapItem: the uid's content (MissionPackageManifestAdapter.UIDToContent).
+    @discardableResult
+    public mutating func addMapItem(_ uid: String) -> Bool {
+        guard let content = MissionPackageContent.mapItem(uid) else { return false }
+        return addContent(content)
+    }
+
+    /// removeContent (removeFile, removeMapItem).
+    @discardableResult
+    public mutating func removeContent(_ content: MissionPackageContent) -> Bool {
+        guard content.isValid, let i = contents.firstIndex(of: content) else { return false }
+        contents.remove(at: i)
+        return true
+    }
+
+    /// getFilesSize: each file's size where it is now.
+    public var filesSize: Int64 {
+        files.reduce(0) { total, file in
+            guard let path = file.parameters[MissionPackageContent.parameterLocalPath],
+                  let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber
+            else { return total }
+            return total + size.int64Value
+        }
+    }
+
+    /// getMapDataSize: each map item's estimateMapItemSize, `routePoints`
+    /// giving how many points a route has (nil for another item, or one
+    /// not on the map).
+    public func mapDataSize(routePoints: (String) -> Int?) -> Int64 {
+        mapItems.reduce(0) { total, item in
+            total + Self.estimatedSize(routePoints: item.parameters[MissionPackageContent.parameterUID]
+                .flatMap(routePoints))
+        }
+    }
+
+    /// getTotalSize.
+    public func totalSize(routePoints: (String) -> Int?) -> Int64 {
+        filesSize + mapDataSize(routePoints: routePoints)
+    }
+
+    /// estimateMapItemSize: 768 bytes, and 140 more per point of a route.
+    public static func estimatedSize(routePoints: Int?) -> Int64 {
+        mapItemEstimatedSize + Int64(routePoints ?? 0) * routePointEstimatedSize
+    }
 
     /// getImportInstructions: import unless onReceiveImport says false;
     /// delete only when onReceiveDelete says true.

@@ -203,6 +203,27 @@ final class FeatureHits {
         return out;
     }
 
+    /**
+     * What every store's renderer reports at each point, raw (no map items
+     * made, so 5.5's newest-item order is untouched): the render smoke
+     * clicks only once this stops changing. A feature renderer hit-tests
+     * the batch of its last query, which on a slow machine can still be one
+     * made before the camera settled, or none yet. GL thread only.
+     */
+    String rawHits(GLMapView view, RenderSurface surface, List<float[]> pixels, List<GeoPoint> geos) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < pixels.size(); i++) {
+            final float[] p = pixels.get(i);
+            if (overlaysQuery != null)
+                out.append(at(view, surface, overlaysQuery.layer, p[0], p[1], geos.get(i), CLICK_LIMIT));
+            if (geoPackages != null)
+                for (Map.Entry<String, Layer> e : geoPackages.featureLayers())
+                    out.append(e.getKey()).append(at(view, surface, e.getValue(), p[0], p[1], geos.get(i), CLICK_LIMIT));
+            out.append(';');
+        }
+        return out.toString();
+    }
+
     /** {@link #details(Hit, OverlayStore, GeoPackages)} with this click's stores. */
     String[] details(Hit hit) { return details(hit, overlays, geoPackages); }
 

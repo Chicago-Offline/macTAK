@@ -97,7 +97,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
 - The Data Packages list (G4.5c, part 2), as ATAK 5.5 has it, in the
-  Overlay Manager. Each package saved or imported here is a row, with
+  Overlay Manager, opened by the Data Package tool (toolbar, or File ›
+  Data Package). Each package saved or imported here is a row, with
   who made it, its size (yellow from a third of the 20 MB limit, red
   from two thirds) and its map items and files. + creates a package:
   pick files, or rows in the Overlay Manager, then New (named

@@ -65,6 +65,9 @@ struct MacTAKApp: App {
             // 5.5's Import tool (G4.1c)
             CommandGroup(after: .newItem) {
                 Button("Import…") { delegate.importManager.showDialog() }
+                // 5.5's Data Package tool (G4.5c2)
+                Button("Data Package") { delegate.overlayManager.showDataPackages([]) }
+                    .disabled(delegate.dataPackagesUI == nil)
             }
         }
 
@@ -541,12 +544,19 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            List {
-                ServersSection()
-                MeshSection()
-                ContactsSection()
-                ChatSection()
-                OverlayManagerSection(model: overlayManager)
+            ScrollViewReader { scroller in
+                List {
+                    ServersSection()
+                    MeshSection()
+                    ContactsSection()
+                    ChatSection()
+                    OverlayManagerSection(model: overlayManager)
+                }
+                .onChange(of: overlayManager.scrollTarget) { _, target in
+                    guard let target else { return }
+                    withAnimation { scroller.scrollTo(target, anchor: .top) }
+                    overlayManager.scrollTarget = nil
+                }
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         } detail: {
@@ -591,6 +601,7 @@ struct ContentView: View {
                 PointDropperToolButton(dropper: pointDropper, mapRunning: host.state == .running)
                 RangeBearingToolButton(lines: rangeBearing, mapRunning: host.state == .running)
                 RouteToolButton(editor: routeEditor, mapRunning: host.state == .running)
+                DataPackageToolButton(model: overlayManager)
             }
             .modifier(PointActionPresenter(actions: pointActions, markers: connections.markers,
                                            connections: connections))

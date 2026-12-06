@@ -231,7 +231,7 @@ public enum OverlayTree {
     public static func build(_ items: [OverlayItem], files: [FileOverlayList] = [],
                              geoPackages: [FileOverlayList] = [],
                              resources: [NetworkResourceRow] = [], dataPackages: [DataPackageList] = [],
-                             filters: Filters = Filters(),
+                             showEmptyDataPackages: Bool = false, filters: Filters = Filters(),
                              sort: Sort = .alphabetical, overlays: [OverlayConfig] = OverlayConfig.atak) -> [Node] {
         var placed: [String: [OverlayItem]] = [:]
         for item in items where filters.accept(item) {
@@ -257,7 +257,10 @@ public enum OverlayTree {
                                   children: fileLists + [builder.geoPackages(geoPackageLists)]))
         top.append(builder.resources(resources, selfAuthored: filters.author != nil))
         top.append(builder.dataPackages(dataPackages, filters: filters))
-        return top.filter { !$0.isHiddenEmpty }.sorted(by: alphabetical)
+        // the Data Package tool opens the list as the root (navigateTo's
+        // isRootList), so it shows empty there
+        return top.filter { !$0.isHiddenEmpty || (showEmptyDataPackages && $0.uid == dataPackagesID) }
+            .sorted(by: alphabetical)
     }
 
     private struct Builder {

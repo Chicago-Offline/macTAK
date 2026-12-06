@@ -126,6 +126,11 @@ final class OverlayManagerModel: ObservableObject {
     @Published var verifyingDelete: OverlayTree.Node?
     /// The Data Packages list's dialogs (G4.5c2).
     var dataPackagesUI: DataPackagesUI?
+    /// Whether the Data Package tool has opened the list: it then shows
+    /// when empty, so its + can create the first package.
+    @Published private(set) var dataPackagesOpened = false
+    /// A row to scroll the sidebar to (the Data Package tool's list).
+    @Published var scrollTarget: String?
     /// Opens the Import Manager (the list's add button) and the edit dialog.
     var showImportManager: (() -> Void)?
     var editResource: ((RemoteResource) -> Void)?
@@ -212,7 +217,8 @@ final class OverlayManagerModel: ObservableObject {
         let items = overlays.items()
         let packages = overlays.dataPackages?.lists(items: items) ?? []
         var tree = OverlayTree.build(items, files: files, geoPackages: geoPackages, resources: resources,
-                                     dataPackages: packages, filters: filters, sort: sort)
+                                     dataPackages: packages, showEmptyDataPackages: dataPackagesOpened,
+                                     filters: filters, sort: sort)
         if multiSelect, case .dataPackage = selectAction { tree = overlays.packageExportTree(tree) }
         let next = search.isEmpty ? tree : OverlayTree.search(search, in: tree, sort: sort) { [overlays] list, term in
             if let type = list.fileSource { return overlays.files?.find(type: type, terms: term, box: box) ?? [] }
@@ -391,10 +397,12 @@ final class OverlayManagerModel: ObservableObject {
     /// MissionPackageMapOverlay.navigateTo: the list open, and these packages in it.
     func showDataPackages(_ packageUIDs: [String]) {
         search = ""
+        dataPackagesOpened = true
         let list = "/" + OverlayTree.dataPackagesID
         expanded.insert(list)
         for uid in packageUIDs { expanded.insert(list + "/" + uid) }
         refresh()
+        scrollTarget = list
     }
 
     /// HierarchyListItemClickListener on a FeatureHierarchyListItem: go to
@@ -1025,6 +1033,20 @@ struct OverlayRow: View {
         case .partial: "minus.square"
         case .hidden: "square"
         }
+    }
+}
+
+/// 5.5's Data Package tool (actionbar missionpackage, MISSIONPACKAGE):
+/// opens the Data Packages list.
+struct DataPackageToolButton: View {
+    @ObservedObject var model: OverlayManagerModel
+
+    var body: some View {
+        Button { model.showDataPackages([]) } label: {
+            Label("Data Package", systemImage: "shippingbox")
+        }
+        .help("Data Package")
+        .disabled(model.dataPackagesUI == nil)
     }
 }
 

@@ -266,6 +266,10 @@ final class DataPackagesTests: XCTestCase {
         XCTAssertEqual(node.title, "Data Packages")
         XCTAssertEqual(node.children?.map(\.title), ["tree"])
         XCTAssertEqual(node.children?.first?.children?.count, 2)
+
+        // hideIfEmpty, unless the Data Package tool opened it (navigateTo, isRootList)
+        XCTAssertFalse(OverlayTree.build([]).contains { $0.uid == OverlayTree.dataPackagesID })
+        XCTAssertTrue(OverlayTree.build([], showEmptyDataPackages: true).contains { $0.uid == OverlayTree.dataPackagesID })
     }
 
     func testSizesAndNamesAreShownAs55ShowsThem() {

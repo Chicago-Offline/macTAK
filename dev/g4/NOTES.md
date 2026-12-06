@@ -1999,6 +1999,7 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
 - **Edit** (`MissionPackageEditDialog`): Name (file-name characters), Remarks ("Enter description and #hashtags here"), "(N Map Items, M Files)" unless empty. An empty name toasts "Please specify a name for the Package". A changed name is made unique among the saved packages and set without moving the file (`setName(name)`). Changed remarks are set.
 - **A file row's click:** Not Found extracts. Otherwise: its handler's go-to; an image shown; a file a resolver takes imported; else the attached item's attachments, or the file opened. Its long press shows "Data Package File": name (abbreviated to 40), type, size, date (`dd MMM yyyy HH:mm:ss` UTC), Compute MD5, path.
 - **The receiver:** a package extracted and kept (`ImportNoDelete`) is added to the list, posting "Data Package added: <name>" (or "updated"). A package file deleted from `tools/datapackage` leaves it, with its unzipped files. Notices go out titled "Data Package".
+- **The Data Package tool** (action bar `missionpackage`, `MISSIONPACKAGE`) opens the Overlay Manager at the list as its root (`navigateTo`, `isRootList`), so it shows even when empty and its + creates the first package. In the Overlay Manager's own root an empty list is hidden (`hideIfEmpty`).
 - **Closing** the Overlay Manager with packages modified asks "Discard all unsaved changes?": Yes discards, No saves them all.
 
 **The port:**
@@ -2010,6 +2011,7 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
 - `MissionPackageExtractor.extractFile` and `extractCoT`.
 - `OverlayTree` (`MacTAKCot`): the Data Packages node (`DataPackageList`, `DataPackageEntry` in `DataPackageRow.swift`), its rows, filters and search.
 - `OverlayManager`: package and content visibility and delete, `isPackageExportable`, `packageExportTree`, `packageExport`, `removeMapItem`. `FileOverlays.paths(ofType:)` is a file source's files. `MapItems.routePointUIDs`.
+- The Data Package tool: a toolbar button and File › Data Package. They open the sidebar's list, scrolled to, and keep it shown while empty until the app quits.
 - The app: `DataPackagesUI.swift` (the dialogs), the rows and buttons in `OverlayManagerView.swift`, the `.dataPackage` select mode, and the wiring in `MacTAKApp.swift`. The discard prompt runs at quit (`applicationShouldTerminate`). An item's 2525C icon is the map's own symbol (`MapMarkerSync.symbolIcon(forType:)`).
 
 **Not as 5.5:**
@@ -2036,7 +2038,7 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
   - Leave Contents and Remove Contents;
   - extracting a missing file and a map item, and the item's prompt;
   - the edit dialog's checks and unique name;
-  - the tree's rows, and an item not on the map listed by its CoT;
+  - the tree's rows, an item not on the map listed by its CoT, and the empty list shown only once the tool opened it;
   - sizes, thresholds, abbreviations and the export merge as 5.5 has them.
 - **`OverlayManagerTests`**: the select's filter (a machine-generated marker left out, each item once).
 - **A/B:**

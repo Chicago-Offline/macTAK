@@ -50,6 +50,17 @@ public final class MissionPackageEnvironment: @unchecked Sendable {
     public var importCot: (@Sendable (String) -> ImportResult)?
     /// MapGroup.deepFindUID: whether a map item has that uid.
     public var hasMapItem: (@Sendable (String) -> Bool)?
+    /// CotEventFactory.createCotEvent(deepFindItem(uid)): the item's CoT as
+    /// it is now, nil when there is no such item (G4.5c).
+    public var exportCot: (@Sendable (String) -> String?)?
+    /// What a package's list shows for a map item: its type and
+    /// ATAKUtilities.getDisplayName; nil when there is no such item.
+    public var describeMapItem: (@Sendable (String) -> MapItemDescription?)?
+    /// How many points a route has (MissionPackageManifest.estimateMapItemSize).
+    public var routePoints: (@Sendable (String) -> Int?)?
+    /// URIContentManager.getHandler(file): what the app's content handler
+    /// for a file says of it; nil when none handles it.
+    public var fileContent: (@Sendable (URL) -> FileContentInfo?)?
 
     public init(atakRoot: URL, resolvers: ImportResolvers, files: FileInfoStore) {
         self.atakRoot = atakRoot
@@ -271,7 +282,7 @@ enum PlainZipExtractor {
         let outZip = env.incomingDir.appendingPathComponent(UUID().uuidString)
         var manifest = MissionPackageManifest(
             name: MissionPackageExtractorFactory.uniqueName(inZip.lastPathComponent, files: env.files), dir: nil)
-        var writer = ZipFileWriter()
+        let writer = ZipFileWriter()
         if let zin = ImportResolver.zipArchive(inZip) {
             for entry in zin.entries {
                 // OMIT: a directory, or anything in the MANIFEST directory

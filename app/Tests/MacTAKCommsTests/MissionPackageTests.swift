@@ -131,7 +131,7 @@ final class MissionPackageTests: XCTestCase {
         let notZip = dir.appendingPathComponent("in/b.zip")
         try Data("not a zip".utf8).write(to: notZip)
         XCTAssertFalse(plain.match(notZip))
-        var shpz = ZipFileWriter()
+        let shpz = ZipFileWriter()
         try shpz.add("a.shp", Data([0, 0, 0x27, 0x0A]))
         try shpz.add("a.shx", Data())
         try shpz.add("a.dbf", Data())
@@ -245,7 +245,7 @@ final class MissionPackageTests: XCTestCase {
     func testOnReceiveDeleteDeletesThePackageOnceExtracted() async throws {
         let (_, resolvers, io, items, extracted) = try await chain()
         defer { io.disableFileWatching() }
-        var w = ZipFileWriter()
+        let w = ZipFileWriter()
         try w.add("MANIFEST/manifest.xml", Data("""
             <MissionPackageManifest version="2"><Configuration>
             <Parameter name="uid" value="del-1"/><Parameter name="name" value="deleted"/>

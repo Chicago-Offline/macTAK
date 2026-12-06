@@ -14,6 +14,7 @@
 // sha256 and download link columns are kept empty, as nothing here reads
 // them yet.
 
+import CryptoKit
 import Foundation
 
 /// FileInfo: one row.
@@ -27,6 +28,8 @@ public struct FileInfo: Sendable, Equatable {
     public var userLabel: String?
     /// For a data package, its manifest as extracted (toXml(true)).
     public var fileMetadata: String?
+    /// computeSha256sum: lower-case hex, set when a package is saved here.
+    public var sha256sum: String?
 
     /// FileInfo(file, userName, userLabel, contentType, fileMetadata).
     public init(file: URL, userName: String?, userLabel: String?, contentType: String?, fileMetadata: String?) {
@@ -51,6 +54,23 @@ public struct FileInfo: Sendable, Equatable {
         self.userName = userName
         self.userLabel = userLabel
         self.fileMetadata = fileMetadata
+    }
+
+    /// Size, time and sha256 as the file is on disk now (setSizeInBytes,
+    /// setUpdateTime, computeSha256sum).
+    public mutating func readFile() {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+        sizeInBytes = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+        updateTime = Int64(((attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) * 1000)
+        sha256sum = Self.sha256(file)
+    }
+
+    static func sha256(_ file: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty { hash.update(data: chunk) }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     public var file: URL { URL(fileURLWithPath: destinationPath).appendingPathComponent(fileName) }
@@ -104,17 +124,18 @@ public final class FileInfoStore: @unchecked Sendable {
     public func insertOrReplace(_ info: FileInfo) -> Bool {
         locked {
             let values: [Any?] = [info.fileName, info.contentType, info.sizeInBytes, info.updateTime, info.userName,
-                                  info.userLabel, info.destinationPath, info.fileMetadata]
+                                  info.userLabel, info.destinationPath, info.fileMetadata, info.sha256sum]
             do {
                 if exists(info) {
                     try db.run("""
                         UPDATE savedFileinfo SET filename = ?, contentType = ?, size = ?, updateTime = ?, username = ?,
-                          userlabel = ?, destinationPath = ?, metadata = ? WHERE filename = ? AND destinationPath = ?
+                          userlabel = ?, destinationPath = ?, metadata = ?, sha256sum = ?
+                          WHERE filename = ? AND destinationPath = ?
                         """, values + [info.fileName, info.destinationPath])
                 } else {
                     try db.run("""
                         INSERT INTO savedFileinfo(filename, contentType, size, updateTime, username, userlabel,
-                          destinationPath, metadata) VALUES(?,?,?,?,?,?,?,?)
+                          destinationPath, metadata, sha256sum) VALUES(?,?,?,?,?,?,?,?,?)
                         """, values)
                 }
                 return true
@@ -178,14 +199,16 @@ public final class FileInfoStore: @unchecked Sendable {
         locked {
             var out: [FileInfo] = []
             try? db.query("""
-                SELECT filename, destinationPath, contentType, size, updateTime, username, userlabel, metadata
+                SELECT filename, destinationPath, contentType, size, updateTime, username, userlabel, metadata, sha256sum
                 FROM savedFileinfo \(clause) ORDER BY id
                 """, args) { row in
-                out.append(FileInfo(fileName: row.text(0), destinationPath: row.text(1),
+                var info = FileInfo(fileName: row.text(0), destinationPath: row.text(1),
                                     contentType: row.isNull(2) ? nil : row.text(2), sizeInBytes: Int(row.int(3)),
                                     updateTime: row.int(4), userName: row.isNull(5) ? nil : row.text(5),
                                     userLabel: row.isNull(6) ? nil : row.text(6),
-                                    fileMetadata: row.isNull(7) ? nil : row.text(7)))
+                                    fileMetadata: row.isNull(7) ? nil : row.text(7))
+                info.sha256sum = row.isNull(8) ? nil : row.text(8)
+                out.append(info)
             }
             return out
         }

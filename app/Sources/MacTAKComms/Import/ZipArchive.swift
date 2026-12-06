@@ -188,7 +188,11 @@ struct ZipArchive {
         (0..<8).reduce(UInt32(n)) { c, _ in c & 1 != 0 ? 0xEDB8_8320 ^ (c >> 1) : c >> 1 }
     }
 
-    static func crc32(_ data: Data) -> UInt32 {
-        ~data.reduce(UInt32.max) { crc, byte in crcTable[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8) }
+    static func crc32(_ data: Data) -> UInt32 { ~crc32(data, seed: .max) }
+
+    /// The running CRC-32 register after `data`, from `seed` (not inverted:
+    /// start at .max, invert at the end).
+    static func crc32(_ data: Data, seed: UInt32) -> UInt32 {
+        data.reduce(seed) { crc, byte in crcTable[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8) }
     }
 }

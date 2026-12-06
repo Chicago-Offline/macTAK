@@ -712,6 +712,7 @@ public final class RenderSmoke {
             picksHold &= p.check(scene, markers);
         if (!featureHits.isEmpty()) {
             final FeatureHits hits = new FeatureHits(overlays, geoPackages);
+            if (!settleHits(ctx, view, scene, hits, featureHits)) System.exit(1);
             for (double[] at : featureHits) printHit(view, ctx, scene, hits, at[0], at[1]);
         }
         for (String[] e : metadataEntries) printMetadataEntry(e[0], e[1]);
@@ -1095,6 +1096,58 @@ public final class RenderSmoke {
               .append("1".equals(r[i + 3]) ? " shown " : " hidden ").append(r[i + 4]).append('/').append(r[i + 5])
               .append(" items");
         return sb.toString();
+    }
+
+    /** --hit-feature: unchanged raw hits for this long, and this many polls, before the clicks. */
+    private static final long HITS_STEADY_MS = 1500;
+    private static final int HITS_STEADY_POLLS = 3;
+    /** --hit-feature: and no longer than this for them to settle. */
+    private static final long HITS_SETTLE_CAP_MS = 30000;
+
+    /**
+     * {@code --hit-feature}: keeps rendering until every store's raw hits at
+     * the points have stayed the same for {@link #HITS_STEADY_MS} and
+     * {@link #HITS_STEADY_POLLS} polls of 4 frames (a slow runner draws a
+     * frame in ~500 ms). A
+     * renderer hit-tests the batch of its last feature query, so on a slow
+     * runner (a few frames in the settle) a click could find a store not
+     * drawn yet, or lines hit as a batch queried before the camera settled
+     * left them (2026-12-05, CI). False, with a FAIL line, when they never
+     * settle.
+     */
+    private static boolean settleHits(EglRenderContext ctx, GLMapView view, com.atakmap.map.MapSceneModel scene,
+                                      FeatureHits hits, java.util.List<double[]> points) {
+        final java.util.List<float[]> pixels = new java.util.ArrayList<>();
+        final java.util.List<GeoPoint> geos = new java.util.ArrayList<>();
+        for (double[] p : points) {
+            final GeoPoint geo = new GeoPoint(p[0], p[1]);
+            final android.graphics.PointF at = scene.forward(geo, (android.graphics.PointF) null);
+            pixels.add(at == null ? new float[] {Float.NaN, Float.NaN} : new float[] {at.x, at.y});
+            geos.add(geo);
+        }
+        final long start = System.currentTimeMillis();
+        String last = hits.rawHits(view, ctx, pixels, geos);
+        long since = start;
+        int frames = 0, steady = 0;
+        while (System.currentTimeMillis() - since < HITS_STEADY_MS || steady < HITS_STEADY_POLLS) {
+            if (System.currentTimeMillis() - start > HITS_SETTLE_CAP_MS) {
+                System.out.println("render-smoke: FAIL: the feature hits didn't settle in "
+                        + HITS_SETTLE_CAP_MS / 1000 + " s (--hit-feature)");
+                return false;
+            }
+            renderFor(ctx, view, 4, 0);
+            frames += 4;
+            final String now = hits.rawHits(view, ctx, pixels, geos);
+            if (now.equals(last)) {
+                steady++;
+            } else {
+                last = now;
+                since = System.currentTimeMillis();
+                steady = 0;
+            }
+        }
+        System.out.println("render-smoke: feature hits settled after " + frames + " more frame(s)");
+        return true;
     }
 
     /**

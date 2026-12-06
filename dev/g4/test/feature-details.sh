@@ -23,6 +23,9 @@
 #             makes the first line's, newer, which wins (crossing)
 #   nothing   a click on empty ground finds nothing
 #
+# The clicks run once every store's hits at these points have stopped
+# changing (RenderSmoke.settleHits; dev/g4/NOTES.md, trap 2).
+#
 # And what the Metadata tab gets for a request under file:///android_asset/
 # (5.5's shouldInterceptRequest, EngineBridge.metadataEntry):
 #
@@ -72,7 +75,7 @@ bash "$ROOT/dev/g2/render/run.sh" --size 256x256 --at 37.795,-122.445 --res 2 --
 rc=$?
 set -e
 echo "  details (exit $rc)"
-grep -E '^render-smoke: (hit|html|metadata-entry|overlay|geopackage|PASS|FAIL)' "$LOG" | sed 's/^/    /' || true
+grep -E '^render-smoke: (hit|html|metadata-entry|overlay|geopackage|feature hits|PASS|FAIL)' "$LOG" | sed 's/^/    /' || true
 if [[ "$rc" -ne 0 ]]; then
   echo "[feature-details] FAIL: the render exited $rc" >&2
   tail -30 "$LOG" | sed 's/^/    | /' >&2

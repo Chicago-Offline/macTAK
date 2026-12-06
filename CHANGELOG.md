@@ -306,6 +306,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- CI's `feature-details` render check failed now and then (main at
+  bdb28c4, #330's first run): on a slow runner its clicks ran before the
+  map's feature layers had settled, so a store not drawn yet found
+  nothing and a GeoPackage line answered clicks it wasn't under. The
+  render smoke now waits, before `--hit-feature` clicks, until every
+  store's hits at those points stop changing, and fails if they never do.
 - Unchecking a row under a checked list in the Overlay Manager's
   Multi-Select left the whole list checked, so Delete took all of it; the
   list now unchecks and its other rows stay checked, as in ATAK 5.5.

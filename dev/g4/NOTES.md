@@ -1343,7 +1343,8 @@ drop-down.
 
 **Gate:**
 
-- `dev/g4/test/feature-details.sh` (CI): `feature-details.kml`'s Pier, Notice
+- `dev/g4/test/feature-details.sh` (CI; its clicks wait for the hits to
+  settle, trap 2): `feature-details.kml`'s Pier, Notice
   and Fence and a GeoPackage's line, each found at its pixel with its
   title, feature set, file and HTML (the table, and an "html" field with
   `<BR>`); the GeoPackage's line answers from its own store, with no
@@ -1923,3 +1924,20 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
   unmapped them, in `draw()` and `release()`. In 5.5 nothing checks GL
   errors, so it was a silent bad call there.
   `geopackage.sh` now keeps each leg's whole render log beside its image.
+- **2 — feature clicks ran before the layers had settled** (2026-12-06).
+  `feature-details.sh` failed on CI 2 runs in 3 (main at bdb28c4, #330's
+  first run), each time differently: the fence beat the GeoPackage line,
+  or the crossing line won clicks up to 60 px from where it is drawn. A
+  feature renderer hit-tests the batch of its last feature query, and the
+  render smoke's settle waits only for some content to show: on a slow
+  runner the file overlays' store hadn't drawn yet (no hits at all) and
+  the GeoPackages' renderers still answered from a batch queried before
+  the camera settled, though their pixels were already right. Reproduced
+  locally with `--settle 0 --frames 1` (3 runs in 3, as CI's main run);
+  with 10 s of settle, or in either order of 5.5's deep-query map, the
+  hits were all right. Fix: before its clicks, `RenderSmoke` renders until
+  every store's raw hits at the points (`FeatureHits.rawHits`, which makes
+  no map items, so 5.5's newest-item order is untouched) are unchanged
+  for 1.5 s and 3 polls of 4 frames, and fails after 30 s. A/B with
+  `--settle 0 --frames 1`: without the wait 7 checks fail; with it the
+  gate passes, 5 runs in 5, settling after 120–128 more frames.

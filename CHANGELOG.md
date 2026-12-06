@@ -96,6 +96,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- CoT file import (G4.5a), as ATAK 5.5 does it. A `.cot` file is imported
+  as if the network had brought it: its marker, route, line, contact or
+  chat message appears, and the file itself isn't copied anywhere. A
+  `.cot` file left in the app's atakdata folder is imported at start-up
+  and then deleted, so it isn't imported twice.
 - The MVT import resolvers (G4.4b), as ATAK 5.5 has them: `.mvt` and
   `.mbtiles` files go to the "Mapbox Vector Tiles" overlays only when the
   engine reads them as MVT feature content. ATAK 5.5 registers no such

@@ -342,18 +342,41 @@ public final class ServerConnections: ObservableObject {
         case let .interfaceError(endpoint, code):
             if let id = server(endpoint) { status[id] = .failed(CommoClient.describeInterfaceError(code)) }
         case let .cot(xml, endpoint):
-            items.receive(xml, via: server(endpoint).map { .server($0) } ?? .mesh)
-            chat?.receive(xml)
-            // ImportExportMapComponent.onCotEvent: a Network Resource (G4.1d)
-            if xml.contains(RemoteResource.cotType), let onRemoteResource,
-               let event = try? CotEvent.parse(xml), event.type == RemoteResource.cotType {
-                onRemoteResource(event)
-            }
+            dispatch(xml, via: server(endpoint).map { .server($0) } ?? .mesh)
         case let .contactRemoved(uid):
             contacts.remove(uid)
         default:
             break
         }
+    }
+
+    /// Hands a CoT event to everything that takes in what commo hears:
+    /// heard `via` a server or the mesh, or, with no path, imported.
+    private func dispatch(_ xml: String, via path: Contact.Path?) {
+        items.receive(xml, via: path)
+        chat?.receive(xml)
+        // ImportExportMapComponent.onCotEvent: a Network Resource (G4.1d)
+        if xml.contains(RemoteResource.cotType), let onRemoteResource,
+           let event = try? CotEvent.parse(xml), event.type == RemoteResource.cotType {
+            onRemoteResource(event)
+        }
+    }
+
+    /// ImportExportMapComponent's IMPORT_COT receiver (G4.5a): an event
+    /// read from a file (CotCallback) is taken in as if commo had heard it,
+    /// as 5.5's dispatchFrom(event, "ImportExportMapComponent") hands it to
+    /// sendCoTInternally and so to every CoT listener; one that doesn't
+    /// parse, or isn't valid (CotEvent.isValid), is logged and dropped.
+    ///
+    /// Not as 5.5: sendCoTInternally strips a <__dest> detail first; no
+    /// listener here reads one, so it is left in.
+    public func importCot(_ xml: String) {
+        guard let event = try? CotEvent.parse(xml), event.isValid else {
+            NSLog("ServerConnections: Unable to parse CoT Event: \(xml)")
+            return
+        }
+        NSLog("ServerConnections: Importing CoT event: \(event.uid)")
+        dispatch(xml, via: nil)
     }
 
     /// Send the line `id` as 5.5's Send does (u-rb-a, RangeBearingEvent):

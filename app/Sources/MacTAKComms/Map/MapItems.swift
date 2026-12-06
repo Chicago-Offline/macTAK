@@ -82,9 +82,9 @@ public final class MapItems {
 
     // MARK: - what commo hears
 
-    /// Hands a CoT event heard `via` a server or the mesh to each kind,
-    /// or takes it as a delete task.
-    public func receive(_ xml: String, via path: Contact.Path, at now: Date = Date()) {
+    /// Hands a CoT event heard `via` a server or the mesh, or imported
+    /// from a file (no path), to each kind, or takes it as a delete task.
+    public func receive(_ xml: String, via path: Contact.Path?, at now: Date = Date()) {
         guard let event = try? CotEvent.parse(xml, now: now) else { return }
         if let task = CotDelete.parse(event) {
             importDelete(task, at: now)

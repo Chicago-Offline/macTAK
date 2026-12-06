@@ -71,6 +71,12 @@ public final class ImportResolvers: @unchecked Sendable {
     /// NotificationUtil's post, for DTEDZCallback's notices (G4.4a);
     /// called on the sorting thread.
     public var notice: DTEDZCallback.Notice?
+    /// IMPORT_COT, for CotCallback (G4.5a): an imported event's text, as
+    /// if received; with none, the event goes nowhere.
+    public var importCot: CotCallback.ImportCot?
+    /// The app's atakdata directory, whose .cot files CotCallback deletes
+    /// once imported.
+    public var atakdata: URL?
 
     /// 5.5's FileSystemUtils.DTED_DIRECTORY.
     public static let dtedDirectory = "DTED"
@@ -88,6 +94,8 @@ public final class ImportResolvers: @unchecked Sendable {
             [weak self] id, title, message, tone in self?.notice?(id, title, message, tone)
         }
         registry.register(ImportDTEDZResolver.self, .init(beginImport: [dtedz], fileSorted: [dtedz]))
+        let cot = CotCallback(atakdata: { [weak self] in self?.atakdata }) { [weak self] xml in self?.importCot?(xml) }
+        registry.register(ImportCotResolver.self, .init(beginImport: [cot]))
     }
 
     /// GetKernelSorters: the ported resolvers in 5.5's order, initialised.
@@ -98,6 +106,8 @@ public final class ImportResolvers: @unchecked Sendable {
         let dted = atakDir.appendingPathComponent(Self.dtedDirectory, isDirectory: true)
         var sorters: [ImportResolver] = [
             ImportKMLResolver(displayName: "KML File", destinationDir: overlays),
+            // 5.5's destination is FileSystemUtils.getRoot(); its file stays where it is
+            ImportCotResolver(displayName: "CoT Event", destinationDir: atakDir),
             ImportDRWResolver(displayName: "DRW File", destinationDir: overlays, msAccessHasRows: msAccessHasRows),
             ImportDTEDResolver(displayName: "DTED Cell", destinationDir: dted),
             ImportDTEDZv1Resolver(displayName: "Zipped DTED directories", destinationDir: dted),

@@ -188,6 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             host.geoPackages = geoPackages
             // 5.5's start-up ImportFilesTask over atakdata, once the store can take files
             let atakdata = try? ImportFilesTask.appDirectory(suite: suite)
+            // CotCallback deletes the .cot files it imports from there (G4.5a)
+            resolvers.atakdata = atakdata
             overlays.onScanned = {
                 guard let atakdata else { return }
                 Task.detached(priority: .utility) { _ = ImportFilesTask(resolvers: resolvers).run(atakdata) }
@@ -267,6 +269,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let connections = connections
         remoteHTTP?.takServer = { host in await MainActor.run { connections.connectedServerTLS(host: host) } }
         connections.onRemoteResource = { [weak networkResources] event in networkResources?.receive(event) }
+        // IMPORT_COT (G4.5a): an imported .cot file's event, as if received
+        importResolvers?.importCot = { [weak connections] xml in
+            Task { @MainActor in connections?.importCot(xml) }
+        }
         watcher = InterfaceWatcher { mesh.refresh() }
         markers = MapMarkerSync(host: host, items: connections.items, me: me,
                                 routeEditor: connections.routeEditor, units: units)

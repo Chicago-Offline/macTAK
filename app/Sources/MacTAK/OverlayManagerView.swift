@@ -52,6 +52,20 @@
 //   sends a mission package, which comes with G4.5c. The list's + opens
 //   the Import Manager, as its header's button does.
 //
+// - Data Packages (G4.5c2): a row per package, its map items and files
+//   under it. The list's buttons: Create (Select Items), and Save while a
+//   package is modified (Download and the transfer log come with G5). A
+//   package's: its size in its colour (grey, yellow from a third of the
+//   20 MB limit, red from two thirds), Save while modified, Send (G5),
+//   Delete; and its header's (5.5's, when it is open): Edit, Add, Save,
+//   Delete Contents. A content's: "Not Found" and Extract when it isn't
+//   here, Open for a file something opens, and Delete (remove it from the
+//   package, the map, or both). A file row's long press (here its menu)
+//   shows its details; its click extracts it when it isn't here, else
+//   goes to it. Multi-Select's Delete asks once whether the packages'
+//   contents go too. Overlays in Select Items is this tree, only what can
+//   go into a package, with Done.
+//
 // What each action does to the items is OverlayManager's (MacTAKComms),
 // which the tests drive; the map leaves hidden items off (MapMarkerSync).
 
@@ -84,11 +98,14 @@ final class OverlayManagerModel: ObservableObject {
     @Published var multiSelect = false { didSet { if !multiSelect { checked = [] } } }
     /// The Multi-Select action chosen (multiselectPrompt's tiles).
     @Published private(set) var selectAction = SelectAction.delete
-    enum SelectAction {
+    enum SelectAction: Equatable {
         /// HierarchyListUserDelete.
         case delete
         /// FeatureEditListUserSelect (G4.2c3).
         case editFeatures
+        /// HierarchyListUserMissionPackage (G4.5c2): for this package, or a
+        /// new or existing one.
+        case dataPackage(String?)
     }
     /// The rows checked in Multi-Select, by node id.
     @Published var checked: Set<String> = []
@@ -107,6 +124,8 @@ final class OverlayManagerModel: ObservableObject {
     /// The resource rows waiting on "Verify Download" and "Verify Delete".
     @Published var verifyingDownload: OverlayTree.Node?
     @Published var verifyingDelete: OverlayTree.Node?
+    /// The Data Packages list's dialogs (G4.5c2).
+    var dataPackagesUI: DataPackagesUI?
     /// Opens the Import Manager (the list's add button) and the edit dialog.
     var showImportManager: (() -> Void)?
     var editResource: ((RemoteResource) -> Void)?
@@ -155,6 +174,9 @@ final class OverlayManagerModel: ObservableObject {
         if let resources = overlays.resources {
             watches.append(resources.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
         }
+        if let packages = overlays.dataPackages {
+            watches.append(packages.$revision.sink { [weak self] _ in self?.scheduleRefresh() })
+        }
         // the view moves and things move: the filter and the distances follow (onMapMoved)
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -187,8 +209,11 @@ final class OverlayManagerModel: ObservableObject {
         let files = overlays.files?.lists(in: box, open: openFiles, from: from) ?? []
         let geoPackages = overlays.geoPackages?.lists(in: box, open: openFiles, from: from) ?? []
         let resources = overlays.resources?.rows() ?? []
-        let tree = OverlayTree.build(overlays.items(), files: files, geoPackages: geoPackages, resources: resources,
-                                     filters: filters, sort: sort)
+        let items = overlays.items()
+        let packages = overlays.dataPackages?.lists(items: items) ?? []
+        var tree = OverlayTree.build(items, files: files, geoPackages: geoPackages, resources: resources,
+                                     dataPackages: packages, filters: filters, sort: sort)
+        if multiSelect, case .dataPackage = selectAction { tree = overlays.packageExportTree(tree) }
         let next = search.isEmpty ? tree : OverlayTree.search(search, in: tree, sort: sort) { [overlays] list, term in
             if let type = list.fileSource { return overlays.files?.find(type: type, terms: term, box: box) ?? [] }
             if let path = list.geoPackage { return overlays.geoPackages?.find(path: path, terms: term, box: box) ?? [] }
@@ -236,6 +261,10 @@ final class OverlayManagerModel: ObservableObject {
     /// The item's icon: a marker's as the map draws it, a line's and a
     /// route's 5.5 drawables in their colour; a list's from its overlay.
     func icon(_ node: OverlayTree.Node) -> (uri: String, color: UInt32?)? {
+        if let entry = node.packageEntry, entry.isFile || entry.item == nil {
+            return (node.icon ?? OverlayTree.drawable(entry.isFile ? "ic_file" : "generic"),
+                    node.iconColor.flatMap(AndroidColor.parse))
+        }
         if let row = node.remote {
             return row.valid ? (OverlayTree.drawable("importmgr_status"), row.downloaded ? 0xFF00_C000 : 0xFFE0_0000) : nil
         }
@@ -257,6 +286,24 @@ final class OverlayManagerModel: ObservableObject {
     /// item's position, and its range, bearing and altitude from you.
     func description(_ node: OverlayTree.Node) -> (position: String, rangeBearing: String?)? {
         if let row = node.remote { return (row.description, nil) }
+        if let package = node.dataPackage {
+            // MissionPackageHierarchyListItem.getDescription
+            let user = DataPackages.abbreviate(package.userName, limit: 15)
+            let count = node.childCount == 1 ? "1 item" : "\(node.childCount) items"
+            return ((user.isEmpty ? "" : user + ", ") + count, nil)
+        }
+        if let entry = node.packageEntry {
+            switch entry.kind {
+            case .file:
+                return entry.fileSize.map { (DataPackages.lengthString($0), nil) }
+            case .mapItem:
+                // the item's point (a line's or a route's centre), else its CoT's
+                let p = entry.item.flatMap { item in
+                    connections.routes[item.id]?.center ?? item.center
+                } ?? entry.point
+                return p.map { (units.position($0), nil) }
+            }
+        }
         if let count = node.countText { return (count, nil) }
         let p: CotPoint
         if let feature = node.feature {
@@ -288,6 +335,10 @@ final class OverlayManagerModel: ObservableObject {
     // MARK: - clicks
 
     func click(_ node: OverlayTree.Node) {
+        if let entry = node.packageEntry, !(entry.item != nil && !entry.isFile) {
+            click(entry: entry, node)
+            return
+        }
         if node.isList {
             if expanded.contains(node.id) { expanded.remove(node.id) } else { expanded.insert(node.id) }
             if let row = node.file {
@@ -324,6 +375,26 @@ final class OverlayManagerModel: ObservableObject {
         if !overlays.isVisible(node) { overlays.setVisible(node, true) }
         // what the radial and details widgets open here
         if connections.pointEditor.canEdit(item.id) { pointActions.details(item.id) }
+    }
+
+    /// A package's file row (MissionPackageFileHierarchyListItem.onClick:
+    /// extract it when it isn't here, else go to it), or a map item row
+    /// whose item isn't on the map (goTo: pan to where its CoT puts it).
+    private func click(entry: DataPackageEntry, _ node: OverlayTree.Node) {
+        if entry.isFile {
+            if entry.isMissing { dataPackagesUI?.promptExtract(node) } else { dataPackagesUI?.goToFile(node) }
+            return
+        }
+        if let p = entry.point { host.goTo([p], altitude: nil, marker: false, point: true) }
+    }
+
+    /// MissionPackageMapOverlay.navigateTo: the list open, and these packages in it.
+    func showDataPackages(_ packageUIDs: [String]) {
+        search = ""
+        let list = "/" + OverlayTree.dataPackagesID
+        expanded.insert(list)
+        for uid in packageUIDs { expanded.insert(list + "/" + uid) }
+        refresh()
     }
 
     /// HierarchyListItemClickListener on a FeatureHierarchyListItem: go to
@@ -433,6 +504,14 @@ final class OverlayManagerModel: ObservableObject {
 
     // MARK: - multi-select
 
+    /// A Multi-Select started from elsewhere (a data package's Overlays or
+    /// Delete Contents): the list open, its check boxes showing.
+    func startSelect(_ action: SelectAction) {
+        checked = []
+        beginMultiSelect(action)
+        refresh()
+    }
+
     /// A Multi-Select action chosen: its check boxes show.
     func beginMultiSelect(_ action: SelectAction) {
         selectAction = action
@@ -448,6 +527,7 @@ final class OverlayManagerModel: ObservableObject {
         switch selectAction {
         case .delete: return true
         case .editFeatures: return FeatureEditor.accepts(node)
+        case .dataPackage: return true
         }
     }
 
@@ -508,15 +588,20 @@ final class OverlayManagerModel: ObservableObject {
         for child in node.children ?? [] { setChecked(child, on) }
     }
 
-    /// The checked rows' items and files, each once.
+    /// The checked rows' items and files, each once (a package's rows by
+    /// their place: one item can be in two packages and on the map).
     var checkedItems: [OverlayTree.Node] {
         var seen = Set<String>()
         var out: [OverlayTree.Node] = []
         func walk(_ nodes: [OverlayTree.Node]) {
             for n in nodes {
-                if n.item != nil || n.file != nil || n.feature != nil || n.remote != nil || n.geoPackage != nil,
+                let key = n.packageEntry != nil || n.dataPackage != nil ? n.id : n.uid
+                if n.item != nil || n.file != nil || n.feature != nil || n.remote != nil || n.geoPackage != nil
+                    || n.dataPackage != nil || n.packageEntry != nil,
                    checked.contains(n.id),
-                   seen.insert(n.uid).inserted { out.append(n) }
+                   seen.insert(key).inserted { out.append(n) }
+                // a checked package goes whole: its rows aren't deleted one by one
+                if n.dataPackage != nil, checked.contains(n.id) { continue }
                 walk(n.children ?? [])
             }
         }
@@ -525,8 +610,40 @@ final class OverlayManagerModel: ObservableObject {
     }
 
     func deleteChecked() {
-        overlays.delete(checkedItems)
+        let nodes = checkedItems
         multiSelect = false
+        // a package's Delete2 asks once for the whole transaction
+        if nodes.contains(where: { $0.dataPackage != nil }), let ui = dataPackagesUI {
+            ui.deletingCheckedPackages = nodes
+            return
+        }
+        overlays.delete(nodes)
+    }
+
+    /// HierarchyListUserMissionPackage.processUserSelections: the checked
+    /// rows' items and files into the package (unsaved), or to a new or
+    /// existing one; then the list, at the package.
+    func finishPackageSelect() {
+        guard case .dataPackage(let tag) = selectAction else { return }
+        var top: [OverlayTree.Node] = []
+        func walk(_ nodes: [OverlayTree.Node]) {
+            for n in nodes {
+                if checked.contains(n.id) { top.append(n) } else { walk(n.children ?? []) }
+            }
+        }
+        walk(rows)
+        let export = overlays.packageExport(top)
+        multiSelect = false
+        defer { showDataPackages(tag.map { [$0] } ?? []) }
+        guard !export.isEmpty else {
+            overlays.dataPackages?.notify?("No selected items support Data Package export")
+            return
+        }
+        if let tag {
+            overlays.dataPackages?.update(tag, export: export, save: false, display: false)
+        } else {
+            dataPackagesUI?.export(export, includeAttachments: false)
+        }
     }
 
     // MARK: - an R&B line's Send
@@ -587,6 +704,10 @@ struct OverlayIconView: View {
         "pairing_line_white": "line.diagonal.arrow", "ic_menu_import_file": "square.and.arrow.down.on.square",
         "importmgr_status": "circle.fill", "gpkg": "cylinder.split.1x2",
         "import_folder_icon": "folder", "generic": "mappin", "polyline": "scribble",
+        "ic_menu_missionpackage": "shippingbox", "ic_missionpackage_modified": "shippingbox.fill",
+        "ic_file": "doc", "ic_circle": "circle", "multipolyline": "scribble.variable", "bullseye": "scope",
+        "nav_chatnext": "bubble.left", "ic_video_alias": "video", "pointtype_aircraft": "airplane",
+        "enter_location_label_icon": "character.textbox",
     ]
 
     var body: some View {
@@ -675,7 +796,14 @@ struct OverlayManagerSection: View {
             HStack {
                 Text("Overlay Manager")
                 Spacer()
-                if model.multiSelect {
+                if model.multiSelect, case .dataPackage = model.selectAction {
+                    // ButtonMode.ALWAYS_VISIBLE
+                    Text("Select Items").foregroundStyle(.secondary)
+                    Button("Done") { model.finishPackageSelect() }
+                        .buttonStyle(.borderless)
+                    Button("Cancel") { model.multiSelect = false }
+                        .buttonStyle(.borderless)
+                } else if model.multiSelect {
                     switch model.selectAction {
                     case .delete:
                         Button("Delete") { model.confirmingDelete = true }
@@ -687,6 +815,8 @@ struct OverlayManagerSection: View {
                             Button("Edit") { model.editChecked() }
                                 .buttonStyle(.borderless)
                         }
+                    case .dataPackage:
+                        EmptyView()
                     }
                     Button("Cancel") { model.multiSelect = false }
                         .buttonStyle(.borderless)
@@ -836,6 +966,15 @@ struct OverlayRow: View {
             if node.remote != nil, !model.multiSelect {
                 ResourceButtons(node: node, model: model)
             }
+            if node.uid == OverlayTree.dataPackagesID, node.dataPackage == nil, !model.multiSelect {
+                DataPackagesListButtons(model: model)
+            }
+            if let package = node.dataPackage {
+                DataPackageButtons(node: node, package: package, model: model)
+            }
+            if let entry = node.packageEntry, !model.multiSelect {
+                DataPackageEntryButtons(node: node, entry: entry, model: model)
+            }
             if node.uid == OverlayTree.networkResourcesID, node.remote == nil, !model.multiSelect {
                 Button { model.showImportManager?() } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderless)
@@ -848,7 +987,14 @@ struct OverlayRow: View {
         .listRowBackground(model.selected == node.uid && !node.isList
                            ? Color(.sRGB, red: 0, green: 0xAF / 255.0, blue: 0x4F / 255.0, opacity: 0x80 / 255.0)
                            : nil)
-        .contextMenu { if let item = node.item { OverlayItemMenu(item: item, model: model) } }
+        .contextMenu {
+            if let entry = node.packageEntry {
+                // MissionPackageFileHierarchyListItem.onLongClick
+                if entry.isFile { Button("Details…") { model.dataPackagesUI?.showDetails(node) } }
+            } else if let item = node.item {
+                OverlayItemMenu(item: item, model: model)
+            }
+        }
     }
 
     @ViewBuilder private var leading: some View {
@@ -879,6 +1025,109 @@ struct OverlayRow: View {
         case .partial: "minus.square"
         case .hidden: "square"
         }
+    }
+}
+
+/// MissionPackageMapOverlay's header: Download and the transfer log (G5),
+/// Create, and Save while a package is modified.
+struct DataPackagesListButtons: View {
+    @ObservedObject var model: OverlayManagerModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { } label: { Image(systemName: "square.and.arrow.down.on.square") }
+                .disabled(true)
+                .help("Downloading packages from a server comes with G5")
+            Button { } label: { Image(systemName: "list.bullet.rectangle") }
+                .disabled(true)
+                .help("The transfer log comes with G5")
+            Button { model.dataPackagesUI?.addItems(to: nil) } label: { Image(systemName: "plus") }
+                .help("Create a Data Package")
+            if model.overlays.dataPackages?.hasOutstandingChanges == true {
+                Button { model.overlays.dataPackages?.saveAll() } label: { Image(systemName: "square.and.arrow.down") }
+                    .help("Save")
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+}
+
+/// MissionPackageHierarchyListItem's extra view (its size; Save, Send,
+/// Delete) and its header (Edit, Add, Save, Delete Contents), in a menu.
+struct DataPackageButtons: View {
+    let node: OverlayTree.Node
+    let package: DataPackageList
+    @ObservedObject var model: OverlayManagerModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(DataPackages.lengthString(package.totalSize))
+                .font(.caption.monospacedDigit().weight(package.totalSize >= DataPackages.highThreshold ? .bold : .regular))
+                .foregroundStyle(sizeColor)
+            if !model.multiSelect {
+                if package.modified {
+                    Button { model.overlays.dataPackages?.save(package.uid) } label: {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                    .help("Save")
+                }
+                if !package.entries.isEmpty, !package.modified {
+                    Button { } label: { Image(systemName: "paperplane") }
+                        .disabled(true)
+                        .help("Sending a Data Package comes with G5")
+                }
+                Button { model.dataPackagesUI?.deletingPackage = package.uid } label: { Image(systemName: "trash") }
+                    .help("Delete")
+                Menu {
+                    Button("Edit…") { model.dataPackagesUI?.edit(package.uid) }
+                    Button("Add Items…") { model.dataPackagesUI?.addItems(to: package.uid) }
+                    if package.modified { Button("Save") { model.overlays.dataPackages?.save(package.uid) } }
+                    Divider()
+                    Button("Delete Contents…") { model.dataPackagesUI?.deletingContents = package.uid }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Package actions")
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    /// getManifestSize's colours: grey, yellow (0xFFFFFF66) from the low
+    /// threshold, bold red (0xFFFF6666) from the high one.
+    private var sizeColor: Color {
+        if package.totalSize >= DataPackages.highThreshold { return Color(red: 1, green: 0.4, blue: 0.4) }
+        if package.totalSize >= DataPackages.lowThreshold { return Color(red: 1, green: 1, blue: 0.4) }
+        return .secondary
+    }
+}
+
+/// A package content's extra view: "Not Found" and Extract when it isn't
+/// here, Open for a file something opens, Delete.
+struct DataPackageEntryButtons: View {
+    let node: OverlayTree.Node
+    let entry: DataPackageEntry
+    @ObservedObject var model: OverlayManagerModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if entry.isMissing {
+                Text("Not Found").font(.caption).foregroundStyle(.red)
+                Button { model.dataPackagesUI?.promptExtract(node) } label: {
+                    Image(systemName: "arrow.up.bin")
+                }
+                .help("Extract")
+            }
+            if case .file(let path, _) = entry.kind, DataPackagesUI.canOpen(path) {
+                Button { NSWorkspace.shared.open(URL(fileURLWithPath: path)) } label: { Image(systemName: "folder") }
+                    .help("Open")
+            }
+            Button { model.dataPackagesUI?.promptRemove(node) } label: { Image(systemName: "trash") }
+                .help("Delete")
+        }
+        .buttonStyle(.borderless)
     }
 }
 

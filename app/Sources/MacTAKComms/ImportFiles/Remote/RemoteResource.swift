@@ -370,6 +370,13 @@ enum FileNames {
     /// REGEX_BAD_FILENAME_CHARS: anything but these.
     private static let bad = try! NSRegularExpression(pattern: "[^-_. ',%$#:@+=&\\p{L}\\p{N}()\\]\\[]")
 
+    /// isAcceptableInFilename: the character on its own isn't one of
+    /// REGEX_BAD_FILENAME_CHARS (G4.5c2's NAME_FILTER).
+    static func isAcceptableInFilename(_ c: Character) -> Bool {
+        let s = String(c)
+        return bad.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) == nil
+    }
+
     /// sanitizeFilename (sanitizeWithSpaces): trimmed, bad characters and
     /// ".." removed; a name starting with '/' (not in 5.5's whitelist of
     /// Android roots) is emptied.

@@ -1886,7 +1886,7 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
 
 **Changed from the plan (owner, 2026-12-05):**
 
-- 5.5's Data Packages list (`MissionPackageMapOverlay`) is G4.5c's, with the tool that builds packages. Imported packages are kept and logged, but not listed yet.
+- 5.5's Data Packages list (`MissionPackageMapOverlay`) is G4.5c's, with the tool that builds packages. Imported packages are kept and logged, and listed from G4.5c2.
 - The prefs and certificates inside a package wait for G4.7c's pref and certificate resolvers. Until then they stay in `files/<uid>/`, as any file no resolver takes does.
 
 **Not as 5.5:**
@@ -1979,6 +1979,69 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
   - with the builder given no CoT, the round trip loses the marker, route and line (3 checks fail);
   - without the row written before building, the saved package isn't recorded (the gate fails).
   - The order itself (row before zip) isn't A/B'd: the watcher waits a settled second before it looks, and the row is written within it.
+
+## G4.5c2 as built (`g4/data-packages-list`)
+
+5.5's Data Packages list. Read from the `missionpackage` package: `ui.MissionPackageMapOverlay`, `MissionPackageHierarchyListItem`, `MissionPackageFileHierarchyListItem`, `MissionPackageMapItemHierarchyListItem`, `MissionPackageEditDialog`, `MissionPackageAdapter`, `HierarchyListUserMissionPackage`, `export.MissionPackageExportMarshal` and `MissionPackageExportWrapper`, `MissionPackageReceiver` (`SAVE`, `UPDATE`, `DELETE`, `uiAdd`, `uiRemove`, the size thresholds), `api.MissionPackageApi`, `DisplayMissionPackageToolCallback`, the tasks (`DeleteFileTask`, `ExtractFileTask`, `ExtractMapItemTask`, `RemoveContentsTask`), `MissionPackageUtils` (`getIconURI`, `getColor`, `abbreviateFilename`, `getDefaultName`) and the layouts and strings.
+
+**What 5.5 does.**
+
+- **The list** (`refreshImpl`, order 4 in the Overlay Manager): the store's saved packages still on disk. A package modified here and not yet saved is kept as it is. Of two packages with one uid, the newer file wins. A package whose file went leaves the list. A package's row: its name; "user (abbreviated to 15), N items"; the modified icon while modified; its size, light grey, yellow (`0xFFFFFF66`) from a third of the 20 MB no-go limit, bold red (`0xFFFF6666`) from two thirds (`(long)(float)nogo × 1F/3F`, 2F/3F). Its buttons: Save while modified, Send when it has items and isn't modified, Delete. The list's header: Download and the transfer log, Create (+), and Save All while any package is modified. A package's header: Edit, Save, Add, and Delete (Multi-Select or Lasso).
+- **Contents.** A map item on the map is listed as its item: its title, icon, point, eye. One not on the map is listed by its CoT in the package: the contact callsign ("Map Item" when the callsign is the uid), the point to pan to, the icon (`getIconURI`: a type map, a 2525C or Spot Map iconset path, else the icon filters) and colour (`color/argb`, `color/value`, `strokeColor/value`, `link_attr/color`, else white). A file row has its size, an eye that is its content handler's and writes the content's `visible` parameter (so the package becomes modified), and Open when something opens it. Content not on the device shows "Not Found" and an Extract button.
+- **Filters and search.** FOV and Self-Authored test a content's map item, or a file's attached item; a row with no such item is dropped while either is on, and a package left empty is hidden only then. Search matches a package's name or user, a file's name, or a map item's title.
+- **Create (+)** and a package's Add: "Select Items", tiles Map Select, File Select and Overlays, with "Include attachments in the data package". File Select ("Select Files to Import") adds the files to the package, importing those the app doesn't have; none toasts "No Files Were Selected to Import!". Overlays opens the Overlay Manager in a select mode: "Select Items", Done always shown, only what can go into a package (map items not machine generated (`how` `m-…`), not team members, not never-CoT; lists of them; file sources (all their files); file rows; not GeoPackages, Network Resources, features or packages). Done exits, adds to the package (unsaved) or goes on to New or Existing, then opens the list at the package. Nothing exportable posts "No selected items support Data Package export".
+- **New or Existing** (`MissionPackageExportMarshal`): "Choose New or Existing Data Package" with the attachments box (unchecked from Create's file and Overlays paths). New asks "New Data Package Name": "DP-<callsign>" made unique, 64 characters, file-name characters only. Blank toasts "Data Package name cannot be blank."; a name whose file is there toasts "Data Package <name> already exists.". The package is built and saved, then the list opens ("Failed to create Data Package" otherwise). Existing lists the saved packages, one per name (the newer), by name, with size and "N Map Items, M Files"; none toasts "No Data Packages available". The chosen package takes the items, always with attachments (`MissionPackageApi.Update` sets includeAttachments), and the files, and is saved.
+- **Adding** (`addMapItems`, `addFiles`): with attachments on, a map item's files in `attachments/<URL-encoded uid>/` go with it (a route's: its points'), and "Added N attachments for selected map items" is posted. A file goes to the first event handler that takes it (attachment, shapefile with its members marked ignored, then any file). The package itself is refused ("Cannot add Data Package to itself: <name>"), and so is a file it has ("Data Package already contains file with name: <name>").
+- **Auto-import** (`importFile`): not an image (`ImageFileFilter`), and not a file a content handler has. A resolver of the content's `contentType` imports it at once (hidden when `visible` is false). Otherwise the resolvers that match, after each filters the others: one imports, several are offered ("Select Desired Import Method for <name>") and the chosen one's content type is written to the content.
+- **Delete a package:** "Delete Data Package?". Leave Contents removes `tools/datapackage/files/<uid>` and deletes every package file with that uid ("Deleting Data Package…"). Remove Contents, after "Confirm Delete", first removes each item from the map and each file from the app and the device (`RemoveContentsTask`). Multi-Select's delete of packages asks once per transaction ("Delete Contents"): Yes removes contents, No leaves them.
+- **A content's Delete** ("Confirm Discard"): "Remove from map" (unchecked) and "Remove from package" (checked). From the package changes the package only ("Removing item from package…"). From the map takes a map item off the map, or a file's overlay out of the app and the file off the device.
+- **Extract** ("Extract File" / "Extract Item", with the size, and for an item its callsign, uid, location, type and how): a file is written back to its local path, then auto-imported. An item's CoT is imported from the package. A failure shows "Failed to process Data Package" with the reason.
+- **Edit** (`MissionPackageEditDialog`): Name (file-name characters), Remarks ("Enter description and #hashtags here"), "(N Map Items, M Files)" unless empty. An empty name toasts "Please specify a name for the Package". A changed name is made unique among the saved packages and set without moving the file (`setName(name)`). Changed remarks are set.
+- **A file row's click:** Not Found extracts. Otherwise: its handler's go-to; an image shown; a file a resolver takes imported; else the attached item's attachments, or the file opened. Its long press shows "Data Package File": name (abbreviated to 40), type, size, date (`dd MMM yyyy HH:mm:ss` UTC), Compute MD5, path.
+- **The receiver:** a package extracted and kept (`ImportNoDelete`) is added to the list, posting "Data Package added: <name>" (or "updated"). A package file deleted from `tools/datapackage` leaves it, with its unzipped files. Notices go out titled "Data Package".
+- **Closing** the Overlay Manager with packages modified asks "Discard all unsaved changes?": Yes discards, No saves them all.
+
+**The port:**
+
+- `MacTAKComms/MissionPackage/DataPackages.swift`: the list (refresh, rows, the CoT of items not on the map read once per package file), save and Save All, adding, auto-import, delete, remove, extract, a file row's eye and go-to, the edit dialog's checks, and the helpers (`lengthString` as `MathUtils.GetLengthString`, `abbreviate`).
+- `DataPackageExport.swift`: the export wrapper, New (`build`), Existing (`existingPackages`) and Update.
+- `MissionPackageFileIO`: `listed` (uiAdd) and `removedPackage` (uiRemove) hooks.
+- `MissionPackageManifestAdapter.adapt` now writes a map item's name into the manifest's own content too. 5.5's list item holds that content, so the two stay equal; without it, removing an item from a package found nothing (the removal test fails).
+- `MissionPackageExtractor.extractFile` and `extractCoT`.
+- `OverlayTree` (`MacTAKCot`): the Data Packages node (`DataPackageList`, `DataPackageEntry` in `DataPackageRow.swift`), its rows, filters and search.
+- `OverlayManager`: package and content visibility and delete, `isPackageExportable`, `packageExportTree`, `packageExport`, `removeMapItem`. `FileOverlays.paths(ofType:)` is a file source's files. `MapItems.routePointUIDs`.
+- The app: `DataPackagesUI.swift` (the dialogs), the rows and buttons in `OverlayManagerView.swift`, the `.dataPackage` select mode, and the wiring in `MacTAKApp.swift`. The discard prompt runs at quit (`applicationShouldTerminate`). An item's 2525C icon is the map's own symbol (`MapMarkerSync.symbolIcon(forType:)`).
+
+**Not as 5.5:**
+
+- **Map Select** is greyed out until G4.5c3. **Send, Download, the transfer log and Lasso** are greyed out until G5.
+- **Header buttons.** The Overlay Manager here is a sidebar tree, so a package's header buttons (Edit, Add, Save, Delete Contents) are in a menu on its row, and a file's long press is its context menu.
+- **The discard prompt** asks at quit: the sidebar's Overlay Manager is never closed.
+- **Images and attachments.** macTAK has no image viewer or attachments gallery: an image, or a file with no handler, opens in the system's app, and an attached item's attachments open as its folder.
+- **Hashtags:** macTAK has none yet.
+- **User icon sets** in `getIconURI` come with G4.6. The 2525C icon is the engine's rendered symbol, not 5.5's asset PNG.
+- **Progress dialogs:** 5.5's tasks show one; these run in place, the zip off the main thread.
+- **Include attachments** isn't kept across launches, as in 5.5 (`MissionPackageViewUserState`, defaulting to on).
+- **Content providers and `childUIDs`:** no macTAK item has children.
+
+**Gate:**
+
+- **`DataPackagesTests`** (11 tests):
+  - a new package built, saved, listed, with the marker's attachment; its unique name; blank and existing names refused; the name filter;
+  - an existing package taking items with attachments, and saved;
+  - a package's own select adding without saving; refresh keeping it modified; "Failed to update Data Package";
+  - saving rebasing the package;
+  - the package itself and a file it has refused;
+  - removing from the package only, or the content only;
+  - Leave Contents and Remove Contents;
+  - extracting a missing file and a map item, and the item's prompt;
+  - the edit dialog's checks and unique name;
+  - the tree's rows, and an item not on the map listed by its CoT;
+  - sizes, thresholds, abbreviations and the export merge as 5.5 has them.
+- **`OverlayManagerTests`**: the select's filter (a machine-generated marker left out, each item once).
+- **A/B:**
+  - without the rebase after a save, 2 tests fail (the package stays modified);
+  - without the manifest's named content, the removal test fails.
 
 ## Traps
 

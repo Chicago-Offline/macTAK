@@ -41,6 +41,15 @@
 // takes it out of the store (not the file), where the store deletes
 // features (not a GeoPackage).
 //
+// Data Packages (G4.5c2): a map item row's eye is its item's, where the
+// item is on the map; a file row always has one (5.5's
+// MissionPackageFileHierarchyListItem is a Visibility), which is its content
+// handler's and also writes the content's visible parameter; a package and
+// the list are shown as their rows are, and have an eye when a row does
+// (the list only with dpgkRootVisibilityToggle). A delete of a content row
+// takes it out of its package only; a package's delete is the app's, which
+// asks first whether its contents go too (DataPackages).
+//
 // Network Resources (G4.1d): a row's eye is its file's overlay and its
 // sub-links', shown when any is, never partly (5.5's VisibilityMultiplexer
 // is binary); a row whose files aren't in the store has none. A delete is
@@ -71,6 +80,8 @@ public final class OverlayManager: ObservableObject {
     public weak var geoPackages: GeoPackageImporter?
     /// The Network Resources (G4.1d), once the app has them.
     public weak var resources: NetworkResources?
+    /// The Data Packages list (G4.5c2), once the app has it.
+    public weak var dataPackages: DataPackages?
 
     public init(items: MapItems, routeEditor: RouteEditor, pointEditor: PointEditor) {
         contacts = items.contacts
@@ -110,6 +121,12 @@ public final class OverlayManager: ObservableObject {
 
     /// Whether the row has an eye: a resource row needs its files in the store.
     public func hasVisibility(_ node: OverlayTree.Node) -> Bool {
+        if let entry = node.packageEntry { return entry.isFile || entry.item != nil }
+        if node.uid == OverlayTree.dataPackagesID, node.dataPackage == nil {
+            guard dataPackages?.rootVisibilityToggle ?? true else { return false }
+            return node.children?.contains(where: hasVisibility) ?? false
+        }
+        if node.dataPackage != nil { return node.children?.contains(where: hasVisibility) ?? false }
         if let row = node.remote { return row.visible != nil }
         if let feature = node.feature { return feature.visible != nil }
         if node.uid == OverlayTree.networkResourcesID { return node.children?.contains(where: hasVisibility) ?? false }
@@ -117,6 +134,7 @@ public final class OverlayManager: ObservableObject {
     }
 
     public func visibility(of node: OverlayTree.Node) -> Visibility {
+        if let entry = node.packageEntry, entry.isFile { return entry.visible == true ? .visible : .hidden }
         if let row = node.file { return row.visible ? .visible : .hidden }
         if let feature = node.feature { return feature.visible == true ? .visible : .hidden }
         if let row = node.remote { return row.visible == true ? .visible : .hidden }
@@ -136,6 +154,9 @@ public final class OverlayManager: ObservableObject {
     public func isVisible(_ node: OverlayTree.Node) -> Bool { visibility(of: node) != .hidden }
 
     public func setVisible(_ node: OverlayTree.Node, _ visible: Bool) {
+        if let entry = node.packageEntry, entry.isFile, let uid = node.packageUID {
+            return dataPackages?.setFileVisible(uid, manifestUid: entry.manifestUid, visible) ?? ()
+        }
         if let feature = node.feature {
             return feature.store == .overlays ? files?.setVisible(feature: feature, visible) ?? () : ()
         }
@@ -157,10 +178,21 @@ public final class OverlayManager: ObservableObject {
 
     // MARK: - delete
 
-    /// Deletes each item, and every row of each list.
-    public func delete(_ nodes: [OverlayTree.Node]) {
+    /// Deletes each item, and every row of each list. A data package goes
+    /// with its contents when `packageContents` is set (the app asks).
+    public func delete(_ nodes: [OverlayTree.Node], packageContents: Bool = false) {
         for node in nodes {
-            if node.remote != nil {
+            if let entry = node.packageEntry, let uid = node.packageUID {
+                dataPackages?.removeItem(uid, manifestUid: entry.manifestUid)
+            } else if node.dataPackage != nil {
+                if packageContents {
+                    dataPackages?.deleteWithContents(node.uid)
+                } else {
+                    dataPackages?.deleteLeavingContents(node.uid)
+                }
+            } else if node.uid == OverlayTree.dataPackagesID, let children = node.children {
+                delete(children, packageContents: packageContents)
+            } else if node.remote != nil {
                 if let r = resources?.resource(trail: node.remoteTrail) { resources?.delete(r, contentOnly: false) }
             } else if let type = node.fileSource {
                 files?.delete(type: type)
@@ -173,11 +205,16 @@ public final class OverlayManager: ObservableObject {
             } else if let row = node.file {
                 files?.delete(row)
             } else if let children = node.children {
-                delete(children)
+                delete(children, packageContents: packageContents)
             } else if let item = node.item {
                 delete(item)
             }
         }
+    }
+
+    /// MapItem.removeFromGroup, by uid (a data package's Remove Contents).
+    public func removeMapItem(_ uid: String) {
+        if let item = items().first(where: { $0.id == uid }) { delete(item) }
     }
 
     private func delete(_ item: OverlayItem) {
@@ -188,6 +225,73 @@ public final class OverlayManager: ObservableObject {
         default:
             if markers[item.id] != nil { pointEditor.delete(item.id) } else { contacts.remove(item.id) }
         }
+    }
+
+    // MARK: - into a data package
+
+    /// Whether a row can go into a data package (HierarchyListUserMissionPackage
+    /// through MissionPackageExportMarshal's filters): a list that exports
+    /// its rows (a filter overlay, a parent, a map group, a file source
+    /// list), a file row, and a map item that isn't machine generated, a
+    /// team member (atakRoleType) or never CoT (an R&B line's end). A
+    /// package's map item row exports its item. The rest (Network
+    /// Resources, GeoPackages, features, Data Packages and their files)
+    /// don't.
+    public func isPackageExportable(_ node: OverlayTree.Node) -> Bool {
+        if let entry = node.packageEntry { return entry.item.map(isPackageExportable) ?? false }
+        if node.dataPackage != nil || node.uid == OverlayTree.dataPackagesID { return false }
+        if node.remote != nil || node.uid == OverlayTree.networkResourcesID { return false }
+        if node.feature != nil || node.geoPackage != nil { return false }
+        if let row = node.file { return row.store != .geoPackage }
+        if node.fileSource != nil { return true }
+        if node.uid == OverlayTree.geoPackagesID { return false }
+        if node.isList { return true }
+        return node.item.map(isPackageExportable) ?? false
+    }
+
+    /// MissionPackageExportMarshal.filterItem.
+    private func isPackageExportable(_ item: OverlayItem) -> Bool {
+        if item.type == OverlayItem.rangeAndBearingEndpointType { return false }
+        if contacts[item.id] != nil || !(item.role ?? "").isEmpty { return false }
+        if let how = markers[item.id]?.event.how, how.hasPrefix("m-") { return false }
+        return true
+    }
+
+    /// The tree as HierarchyListUserMissionPackage shows it: only what can
+    /// go into a package, no deeper than a file row (acceptEntry), and the
+    /// lists left empty hidden.
+    public func packageExportTree(_ nodes: [OverlayTree.Node]) -> [OverlayTree.Node] {
+        nodes.compactMap { node in
+            guard isPackageExportable(node) else { return nil }
+            var n = node
+            if node.file != nil {
+                n.children = []
+            } else if let children = node.children {
+                n.children = packageExportTree(children)
+                if n.children?.isEmpty == true, node.uid != OverlayTree.markersID { return nil }
+            }
+            return n
+        }
+    }
+
+    /// toObjectOf(MissionPackageExportWrapper): the map items and files the
+    /// rows hold (a list, its rows'; a file source, all its files).
+    public func packageExport(_ nodes: [OverlayTree.Node]) -> DataPackageExport {
+        var exports: [DataPackageExport] = []
+        for node in nodes where isPackageExportable(node) {
+            if let entry = node.packageEntry, let item = entry.item {
+                exports.append(DataPackageExport(uids: [item.id]))
+            } else if let row = node.file {
+                exports.append(DataPackageExport(paths: [row.path]))
+            } else if let type = node.fileSource {
+                exports.append(DataPackageExport(paths: files?.paths(ofType: type) ?? []))
+            } else if let children = node.children {
+                exports.append(packageExport(children))
+            } else if let item = node.item {
+                exports.append(DataPackageExport(uids: [item.id]))
+            }
+        }
+        return .merged(exports)
     }
 
     // MARK: - forgetting what left

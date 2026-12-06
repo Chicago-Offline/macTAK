@@ -173,6 +173,10 @@ public final class MapItems {
     /// A route's point count (MissionPackageManifest.estimateMapItemSize).
     public func routePointCount(_ uid: String) -> Int? { routes[uid]?.points.count }
 
+    /// A route's points' uids (MissionPackageMapOverlay.addMapItems takes
+    /// their attachments); nil for anything but a route.
+    public func routePointUIDs(_ uid: String) -> [String]? { routes[uid]?.points.map(\.uid) }
+
     /// MapGroup.deepFindUID: whether any item here has the uid.
     public func hasItem(_ uid: String) -> Bool {
         isMapItem(uid) || routes[uid] != nil || rangeBearing[uid] != nil

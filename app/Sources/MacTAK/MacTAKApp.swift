@@ -57,6 +57,7 @@ struct MacTAKApp: App {
                 .environmentObject(delegate.featureEditor)
                 .modifier(ImportCancelledAlert(manager: delegate.importManager))
                 .modifier(NetworkResourcesUIModifier(presenter: delegate.networkUI))
+                .modifier(OptionalDataPackagesDialogs(ui: delegate.dataPackagesUI))
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 1200, height: 800)
@@ -143,6 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The data package watcher on tools/datapackage (G4.5b); nil without
     /// an ATAK directory or a file store.
     private(set) var missionPackages: MissionPackageFileIO?
+    /// The Data Packages list and its dialogs (G4.5c2); nil without the
+    /// watcher.
+    private(set) var dataPackages: DataPackages?
+    private(set) var dataPackagesUI: DataPackagesUI?
     /// The import notices (G4.1c).
     let notices = ImportNotices()
     /// The Import Manager (G4.1c).
@@ -299,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             packages.env.fileContent = { file in
                 Self.onMain { host.fileOverlays?.contentInfo(path: file.standardizedFileURL.path) }
             }
+            packages.env.routePointUIDs = { uid in Self.onMain { items.routePointUIDs(uid) } }
             packages.toast = { [networkUI] text in Task { @MainActor in networkUI.toast(text) } }
             packages.alert = { title, message in
                 Task { @MainActor in
@@ -323,6 +329,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         featureEditor = FeatureEditor(overlays: host.fileOverlays, settings: settings)
         tools = MapTools(routeEditor: connections.routeEditor, pointDropper: connections.pointDropper,
                          rangeBearing: connections.rangeBearing, pointEditor: connections.pointEditor)
+        // the Data Packages list (G4.5c2)
+        if let packages = missionPackages {
+            let list = DataPackages(io: packages)
+            let overlays = connections.overlays, notices = notices, networkUI = networkUI
+            var next = 0
+            // MissionPackageMapOverlay.toast: a notice titled "Data Package", ids in turn
+            list.notify = { text in
+                next = (next + 1) % 100
+                notices.post(id: "datapackage-\(next)", title: DataPackages.packageName, message: text, tone: .white,
+                             zoomTo: nil)
+            }
+            list.toast = { text in networkUI.toast(text) }
+            list.removeMapItem = { uid in overlays.removeMapItem(uid) }
+            list.files = host.fileOverlays
+            packages.listed = { manifest, user in Task { @MainActor in list.add(manifest, userName: user) } }
+            packages.removedPackage = { file in Task { @MainActor in list.removed(file) } }
+            overlays.dataPackages = list
+            dataPackages = list
+            dataPackagesUI = DataPackagesUI(packages: list, units: units)
+        }
         overlayManager = OverlayManagerModel(connections: connections, host: host, units: units, settings: settings,
                                              pointActions: pointActions, routeActions: routeActions,
                                              featureInspector: featureInspector, featureEditor: featureEditor,
@@ -330,6 +356,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
         let overlayManager = overlayManager, importManager = importManager, networkUI = networkUI
         overlayManager.showImportManager = { importManager.showDialog() }
+        if let ui = dataPackagesUI {
+            overlayManager.dataPackagesUI = ui
+            ui.toast = { [networkUI] text in networkUI.toast(text) }
+            ui.selectFromOverlays = { tag in overlayManager.startSelect(.dataPackage(tag)) }
+            ui.multiSelectDelete = { overlayManager.startSelect(.delete) }
+            ui.deleteChecked = { nodes, contents in overlayManager.overlays.delete(nodes, packageContents: contents) }
+            ui.packages.showList = { uids in overlayManager.showDataPackages(uids) }
+            ui.packages.symbolIcon = { [markers] type in markers.symbolIcon(forType: type) }
+        }
         overlayManager.editResource = { r in networkUI.editResource(r, kind: r.isKML ? .kml : .other, forceUpdate: false) }
         networkUI.openList = { overlayManager.openNetworkResources() }
         notices.openNetworkResources = { overlayManager.openNetworkResources() }
@@ -461,12 +496,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return (suite, arguments[flag + 1])
     }
 
+    /// Whether quitting has asked about unsaved data packages.
+    private var dataPackagesChecked = false
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// The engine tears down on its render thread before the process goes:
     /// the JVM is never destroyed (DestroyJavaVM blocks on engine threads).
     /// commo shuts down first, so the servers see the client leave.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // the Data Packages list's dispose: unsaved packages, discarded or saved
+        if !dataPackagesChecked, let ui = dataPackagesUI {
+            dataPackagesChecked = true
+            let reply = ui.shouldQuit()
+            if reply == .terminateLater { return .terminateLater }
+        }
         Task {
             markers.stop()
             watcher.stop()

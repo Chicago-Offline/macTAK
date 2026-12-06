@@ -196,13 +196,18 @@ public enum MissionPackageManifestAdapter {
     }
 
     /// adapt: the package's map items and files not ignored, as its list
-    /// shows them; nil for an invalid manifest.
+    /// shows them; nil for an invalid manifest. A map item's name is set on
+    /// the manifest's own content too: 5.5's list item holds that content,
+    /// so the two stay equal and the item can be removed from it (G4.5c2).
     public static func adapt(_ manifest: MissionPackageManifest, userName: String?,
                              env: MissionPackageEnvironment) -> MissionPackageListGroup? {
         guard manifest.isValid else { return nil }
+        var manifest = manifest
         var items: [MissionPackageListItem] = []
         for content in manifest.mapItems {
-            if let item = mapItem(content, env: env) { items.append(item) }
+            guard let item = mapItem(content, env: env) else { continue }
+            if let i = manifest.contents.firstIndex(of: content) { manifest.contents[i] = item.content }
+            items.append(item)
         }
         for content in manifest.files {
             guard let path = content.parameters[MissionPackageContent.parameterLocalPath] else { continue }

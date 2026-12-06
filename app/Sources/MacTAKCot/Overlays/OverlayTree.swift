@@ -66,7 +66,18 @@
 //   and a row count their rows, never "including sub-items"
 //   (getDescendantCount is getChildCount). A search finds a top row whose
 //   title, URL or type holds the term (the list's find, no deeper).
+// - Data Packages (G4.5c2; MissionPackageMapOverlay, order 4): a row per
+//   package (MissionPackageHierarchyListItem), its map items and files
+//   under it, sorted as the lists are. The list hides when it has no
+//   package; a package hides when empty only while a filter is on. A
+//   content row is a map item user: the field of view and Self-Authored
+//   test its map item (a file's, the item it is attached to), and drop
+//   the row when it has none (MapItemFilter, FOVFilter). The list and a
+//   package count their rows (getDescendantCount is getChildCount). A
+//   search finds a package by its name, who sent it, or a content: a
+//   file by its name, a map item on the map by its title as "*term*".
 
+import CryptoKit
 import Foundation
 
 public enum OverlayTree {
@@ -80,6 +91,8 @@ public enum OverlayTree {
     public static let geoPackagesID = "Geopackage"
     /// ImportManagerMapOverlay's identifier.
     public static let networkResourcesID = "com.atakmap.android.importfiles.ui.ImportManagerMapOverlay"
+    /// MissionPackageMapOverlay's identifier.
+    public static let dataPackagesID = "com.atakmap.android.missionpackage.ui.MissionPackageMapOverlay"
 
     public enum Sort: Sendable, Equatable {
         case alphabetical
@@ -141,6 +154,11 @@ public enum OverlayTree {
         /// A Network Resources row, and the URLs from the top row to it.
         public var remote: NetworkResourceRow?
         public var remoteTrail: [String] = []
+        /// A Data Packages package row (G4.5c2); nil for anything else.
+        public var dataPackage: DataPackageList?
+        /// A package's content row, and its package's uid; nil for anything else.
+        public var packageEntry: DataPackageEntry?
+        public var packageUID: String?
 
         enum Kind: Sendable, Equatable {
             case item
@@ -155,6 +173,8 @@ public enum OverlayTree {
             case features
             /// ImportManagerMapOverlay's list and RemoteResourceListItems.
             case resources
+            /// MissionPackageMapOverlay's list and its packages (G4.5c2).
+            case dataPackages
         }
 
         public static func == (a: Node, b: Node) -> Bool {
@@ -165,6 +185,7 @@ public enum OverlayTree {
                 && a.geoPackage == b.geoPackage
                 && a.counts?.child == b.counts?.child && a.counts?.descendant == b.counts?.descendant
                 && a.remote == b.remote && a.remoteTrail == b.remoteTrail
+                && a.dataPackage == b.dataPackage && a.packageEntry == b.packageEntry && a.packageUID == b.packageUID
         }
 
         public var isList: Bool { children != nil }
@@ -209,7 +230,8 @@ public enum OverlayTree {
     /// The top-level lists over `items`, empty ones hidden.
     public static func build(_ items: [OverlayItem], files: [FileOverlayList] = [],
                              geoPackages: [FileOverlayList] = [],
-                             resources: [NetworkResourceRow] = [], filters: Filters = Filters(),
+                             resources: [NetworkResourceRow] = [], dataPackages: [DataPackageList] = [],
+                             filters: Filters = Filters(),
                              sort: Sort = .alphabetical, overlays: [OverlayConfig] = OverlayConfig.atak) -> [Node] {
         var placed: [String: [OverlayItem]] = [:]
         for item in items where filters.accept(item) {
@@ -234,6 +256,7 @@ public enum OverlayTree {
                                   icon: OverlayTree.drawable("ic_menu_overlays"), order: 9,
                                   children: fileLists + [builder.geoPackages(geoPackageLists)]))
         top.append(builder.resources(resources, selfAuthored: filters.author != nil))
+        top.append(builder.dataPackages(dataPackages, filters: filters))
         return top.filter { !$0.isHiddenEmpty }.sorted(by: alphabetical)
     }
 
@@ -336,6 +359,47 @@ public enum OverlayTree {
             }.sorted(by: alphabetical)
         }
 
+        /// MissionPackageMapOverlay's list: a row per package, by title, its
+        /// contents under it (G4.5c2).
+        func dataPackages(_ packages: [DataPackageList], filters: Filters) -> Node {
+            let here = "/" + dataPackagesID
+            let filtering = filters.fieldOfView != nil || filters.author != nil
+            let children = packages.map { dataPackage($0, filters: filters, path: here) }
+                .filter { !filtering || !($0.children ?? []).isEmpty }
+                .sorted(by: alphabetical)
+            let modified = packages.contains(where: \.modified)
+            var n = Node(id: here, uid: dataPackagesID, title: "Data Packages",
+                         icon: OverlayTree.drawable(modified ? "ic_missionpackage_modified" : "ic_menu_missionpackage"),
+                         children: children, order: 4, kind: .dataPackages)
+            n.counts = (children.count, children.count)
+            return n
+        }
+
+        private func dataPackage(_ package: DataPackageList, filters: Filters, path: String) -> Node {
+            let here = path + "/" + package.uid
+            let rows = package.entries.filter { OverlayTree.accept($0, filters) }.map { entry -> Node in
+                var n = Node(id: here + "/" + entry.manifestUid, uid: OverlayTree.entryUID(entry), title: entry.title,
+                             item: entry.item, order: -1)
+                if case .file = entry.kind {
+                    n.icon = entry.icon
+                    n.iconColor = entry.iconColor.map { String(format: "#%08X", $0) }
+                } else if entry.item == nil {
+                    n.icon = entry.icon
+                    n.iconColor = entry.iconColor.map { String(format: "#%08X", $0) }
+                }
+                n.packageEntry = entry
+                n.packageUID = package.uid
+                return n
+            }.sorted(by: OverlayTree.order(sort))
+            var n = Node(id: here, uid: package.uid, title: package.title,
+                         icon: OverlayTree.drawable(package.modified ? "ic_missionpackage_modified"
+                                                                     : "ic_menu_missionpackage"),
+                         children: rows, order: -1, kind: .dataPackages)
+            n.dataPackage = package
+            n.counts = (rows.count, rows.count)
+            return n
+        }
+
         func rows(_ items: [OverlayItem], path: String) -> [Node] {
             items.map { Node(id: path + "/" + $0.id, uid: $0.id, title: $0.title, item: $0, order: -1) }
                 .sorted(by: OverlayTree.order(sort))
@@ -349,6 +413,27 @@ public enum OverlayTree {
                      iconColor: feature.icon == nil ? nil : String(format: "#%08X", feature.color), order: -1)
         n.feature = feature
         return n
+    }
+
+    /// A package content row's filter: a map item user is tested by its
+    /// map item, and dropped without one while a filter is on.
+    static func accept(_ entry: DataPackageEntry, _ filters: Filters) -> Bool {
+        guard filters.fieldOfView != nil || filters.author != nil else { return true }
+        let item: OverlayItem? = switch entry.kind {
+        case .mapItem: entry.item
+        case .file: entry.attachedItem
+        }
+        guard let item else { return false }
+        return filters.accept(item)
+    }
+
+    /// A content row's uid: a map item's uid; a file's, the SHA-256 of its
+    /// path (MissionPackageFileHierarchyListItem.getUID).
+    public static func entryUID(_ entry: DataPackageEntry) -> String {
+        switch entry.kind {
+        case .mapItem(let uid): uid
+        case .file(let path, _): JavaString.sha256Hex(path)
+        }
     }
 
     // MARK: - searching
@@ -382,6 +467,15 @@ public enum OverlayTree {
             // FeatureDataStoreHierarchyListItem.find: the store's features
             guard list.fileSource != nil || list.geoPackage != nil else { return [] }
             return features(list, term).map { featureNode($0, path: list.id) }
+        case .dataPackages:
+            // MissionPackageOverlayListModel: a package by its name, who
+            // sent it, or a content (MissionPackageHierarchyListItem.find)
+            guard list.dataPackage == nil else { return [] }
+            return rows.filter { row in
+                guard let p = row.dataPackage else { return false }
+                return p.title.lowercased().contains(term) || p.userName.lowercased().contains(term)
+                    || (row.children ?? []).contains { packageEntryFind(term, $0) }
+            }
         case .resources:
             // RemoteResourcesOverlayListModel: a top row by title, URL or type.
             guard list.remote == nil else { return [] }
@@ -408,6 +502,21 @@ public enum OverlayTree {
                 if !row.title.isEmpty, row.title.lowercased().contains(term) { return [row] }
                 return row.kind == .overlay ? find(term, in: row, features: features) : []
             }
+        }
+    }
+
+    /// A content row's find: a file by its name; a map item on the map by
+    /// its title as "*term*" (matchItemWithMetaString over callsign, title
+    /// and shapeName); one that isn't, never.
+    private static func packageEntryFind(_ term: String, _ row: Node) -> Bool {
+        guard let entry = row.packageEntry else { return false }
+        switch entry.kind {
+        case .file:
+            return entry.title.lowercased().contains(term)
+        case .mapItem:
+            guard entry.item != nil else { return false }
+            let pattern = "^(?:" + wildcardRegex("*" + term + "*") + ")$"
+            return row.title.lowercased().range(of: pattern, options: .regularExpression) != nil
         }
     }
 
@@ -474,6 +583,11 @@ public enum OverlayTree {
 /// Java's String.compareToIgnoreCase: UTF-16 unit by unit, each folded to
 /// upper then lower case.
 extension JavaString {
+    /// HashingUtils.sha256sum(String): the UTF-8 bytes' SHA-256, lower-case hex.
+    static func sha256Hex(_ s: String) -> String {
+        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
     static func compareIgnoringCase(_ a: String, _ b: String) -> Int {
         let x = Array(a.utf16), y = Array(b.utf16)
         for (c1, c2) in zip(x, y) where c1 != c2 {

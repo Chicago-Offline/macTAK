@@ -400,6 +400,8 @@ real file of each:
 - **MVT:** `mvt-line.mbtiles`, `overlay-line.geojson`'s line as vector
   tiles, written by GDAL's MBTiles driver (`mvt/make-mvt.sh`), in G4.4b's
   PR.
+- **CoT:** `cot-marker.cot`, a marker event written by hand, in G4.5a's
+  PR.
 
 The exit's fixture set (§The exit, a) reuses these.
 
@@ -1717,6 +1719,88 @@ with GDAL 3.13.3's MBTiles driver, byte for byte the same on every run.
   imported to the store with the `MVT` hint when the parse answers yes.
   `ImportResolverTests` counts 18 sorters and names a class 5.5 lists
   twice by its extension; `FalconViewResolverTests` has MVT after LPT.
+
+## G4.5a as built (`g4/cot-files`)
+
+5.5's CoT file import, read from takkernel `shared`'s `ImportCotResolver`
+and `ImportResolver`, the app's `CotCallback`,
+`ImportResolverCallbackRegistry`, `ImportFilesTask.GetKernelSorters`,
+`ImportExportMapComponent`'s `IMPORT_COT` receiver, `CotDispatcher`,
+`CommsMapComponent.sendCoTInternally`, `ContactListDetailHandler` and
+takkernel's `SecureDelete`.
+
+**What 5.5 does.**
+
+- `ImportCotResolver` ("CoT Event", `R.string.cot_event`; content type
+  `CoT Event`, MIME `application/cot+xml`) is third in `GetKernelSorters`,
+  after KML and the contact CSV resolver (G4.7c). It matches a name
+  ending `.cot`, in any case, whose first 384 characters hold both
+  `<event` and `<point`.
+- Its sort doesn't move the file: its destination is the file itself. It
+  reads the whole file as UTF-8 and hands the text to its begin-import
+  listeners only, so no file-sorted listener, import listener, overlay or
+  notice hears of it. An empty file isn't sorted.
+- The registry gives it `CotCallback`, which broadcasts `IMPORT_COT` with
+  the text. It then deletes the file with `SecureDelete` when the file's
+  path starts with atakdata's, so the next start-up's `ImportFilesTask`
+  doesn't import it again.
+- `IMPORT_COT`'s receiver parses the event and, if `isValid`, dispatches
+  it with `dispatchFrom(event, "ImportExportMapComponent")`. That goes to
+  `sendCoTInternally`, so every CoT listener takes it in as it takes what
+  the network brings. Only state-saver and mission-package sources count
+  as local imports (`MapItemImporter.isLocalImport`).
+- An imported contact's SA (an `a-f` event with a `<contact endpoint>`)
+  makes a contact as well (`ContactListDetailHandler`).
+
+**The port:**
+
+- `MacTAKComms/ImportFiles/ImportCotResolver.swift`, placed after KML in
+  `kernelSorters`, with `FileSystemUtils.getRoot()`'s counterpart (the
+  ATAK directory) as its destination.
+- `CotCallback.swift`, registered for the resolver in `ImportResolvers`'
+  init. `ImportResolvers.importCot` is `IMPORT_COT`, and
+  `ImportResolvers.atakdata` is the directory whose files it deletes.
+- `ServerConnections.importCot` is the receiver. It hands the event to the
+  same `dispatch` as an event commo hears: the map items (contacts,
+  markers, R&B lines, routes and delete tasks), chat, and Network
+  Resources. The app points `importCot` at it on the main actor.
+- `MapItems.receive` and `ContactStore.receive` take an optional path. An
+  imported contact has none, so commo can reach it only once it hears it,
+  as in 5.5.
+
+**Not as 5.5:**
+
+- `SecureDelete` truncates and unlinks the file, then overwrites its open
+  handle with zeros. On APFS that overwrite writes new blocks (copy on
+  write), so only the truncate and the unlink are ported.
+- `sendCoTInternally` strips a `<__dest>` detail first. Nothing here reads
+  one, so it is left in.
+- As with what commo hears, imported markers are forgotten when commo
+  stops (`ServerConnections.stop`), and they go stale only while it runs.
+  5.5 keeps them until they're stale.
+
+**The fixture:** `dev/g4/fixtures/cot-marker.cot`, a hostile ground marker
+"COT FILE" (`a-h-G`) at 38.8977, -77.0365.
+
+**Gate:**
+
+- `CotResolverTests` (6 tests):
+  - the match rules;
+  - the sort reaches `CotCallback` and nothing else, and leaves the file
+    where it is;
+  - the delete happens under atakdata only;
+  - the resolver's place, name and destination in `GetKernelSorters`, with
+    the registry's callback;
+  - an invalid event is dropped, and a contact's SA adds a contact with no
+    path;
+  - **the gate test:** the fixture, left in atakdata, is sorted by
+    `ImportFilesTask` and becomes a marker on the map, with its callsign,
+    type and place, and the file is deleted.
+- A/B: with the resolver taken out of `kernelSorters`, the gate test
+  failed: no file sorted, and "timed out after 15 s waiting for: the
+  file's marker".
+- `ImportResolverTests` now counts 19 sorters; `FalconViewResolverTests`
+  has DRW after CoT.
 
 ## Traps
 

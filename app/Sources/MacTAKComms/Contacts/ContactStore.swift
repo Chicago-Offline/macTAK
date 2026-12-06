@@ -74,15 +74,17 @@ public final class ContactStore: ObservableObject {
 
     public subscript(uid: String) -> Contact? { byUID[uid] }
 
-    /// Takes in a CoT event commo received over `path`; anything but a
-    /// contact's SA is ignored. Returns whether it was one.
+    /// Takes in a CoT event commo received over `path`, or one imported
+    /// from a file (no path: 5.5 adds the contact all the same, and commo
+    /// can reach it only once it hears it); anything but a contact's SA is
+    /// ignored. Returns whether it was one.
     @discardableResult
-    public func receive(_ event: CotEvent, via path: Contact.Path, at now: Date = Date()) -> Bool {
+    public func receive(_ event: CotEvent, via path: Contact.Path?, at now: Date = Date()) -> Bool {
         guard event.uid != selfUID, Self.isContactSA(event),
               let contact = event.detail("contact"), let endpoint = contact["endpoint"] else { return false }
         let autoStale = event.autoStaleDuration
         var paths = byUID[event.uid]?.paths ?? []
-        paths.insert(path)
+        if let path { paths.insert(path) }
         let staleAt = now.addingTimeInterval(autoStale)
         byUID[event.uid] = Contact(
             uid: event.uid, callsign: contact["callsign"] ?? event.uid, type: event.type,

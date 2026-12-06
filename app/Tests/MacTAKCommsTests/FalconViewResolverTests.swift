@@ -77,7 +77,7 @@ final class FalconViewResolverTests: XCTestCase {
         let sorters = resolvers.kernelSorters()
         let drw = try XCTUnwrap(sorters.firstIndex { $0 is ImportDRWResolver })
         let lpt = try XCTUnwrap(sorters.firstIndex { $0 is ImportLPTResolver })
-        XCTAssertTrue(sorters[drw - 1] is ImportKMLResolver, "DRW right after KML, of those ported")
+        XCTAssertTrue(sorters[drw - 1] is ImportCotResolver, "DRW right after CoT (G4.5a), of those ported")
         XCTAssertTrue(sorters[lpt - 1] is ImportGPXRouteResolver, "LPT right after the GPX route resolver")
         XCTAssertTrue(sorters[lpt + 1] is ImportMVTResolver, "then MVT (G4.4b)")
         XCTAssertEqual(sorters[drw].displayableName, "DRW File")

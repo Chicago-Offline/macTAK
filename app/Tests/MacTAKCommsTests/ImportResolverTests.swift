@@ -136,7 +136,7 @@ final class ImportResolverTests: XCTestCase {
         let at = try XCTUnwrap(sorters.firstIndex { $0 === extra })
         XCTAssertTrue(sorters[at - 1] is ImportSHPZResolver, "after the built-in ones up to the TXT resolvers")
         XCTAssertTrue(sorters[at + 1] is ImportKMZResolver, "before the yet-to-be-ported ones, KMZ among them")
-        XCTAssertEqual(sorters.count, 18)
+        XCTAssertEqual(sorters.count, 19)
         // the ported built-ins keep 5.5's relative order; a class 5.5 lists
         // twice is named by its extension the second time ("X(.ext)")
         let names = sorters.compactMap { r -> String? in

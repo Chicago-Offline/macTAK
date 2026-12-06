@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<event version="2.0" uid="g4-cot-file-marker" type="a-h-G" time="2026-12-05T12:00:00.000Z" start="2026-12-05T12:00:00.000Z" stale="2026-12-05T13:00:00.000Z" how="h-g-i-g-o">
+  <point lat="38.8977" lon="-77.0365" hae="17.0" ce="9999999.0" le="9999999.0"/>
+  <detail>
+    <contact callsign="COT FILE"/>
+  </detail>
+</event>

@@ -196,6 +196,12 @@ final class MapMarkerSync {
         return want
     }
 
+    /// A CoT type's 2525C symbol icon, for a data package's item not on
+    /// the map (G4.5c2); nil before the map takes markers.
+    func symbolIcon(forType type: String) -> String? {
+        host.markerEngine.flatMap { symbolIcon(type, $0) }
+    }
+
     /// A CoT type's 2525C symbol as a base64:// icon, or nil when none draws.
     private func symbolIcon(_ type: String, _ engine: EngineBridge) -> String? {
         if let known = symbolIcons[type] { return known }

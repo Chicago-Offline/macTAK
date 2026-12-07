@@ -96,6 +96,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a table whose name needs quoting in SQL (`my-table`) fails to import;
   - a table row under a GeoPackage has no Go To, and deleting it does
     nothing; delete the file's row instead.
+- The Data Packages list (G4.5c, part 2), as ATAK 5.5 has it, in the
+  Overlay Manager, opened by the Data Package tool (toolbar, or File ›
+  Data Package). Each package saved or imported here is a row, with
+  who made it, its size (yellow from a third of the 20 MB limit, red
+  from two thirds) and its map items and files. + creates a package:
+  pick files, or rows in the Overlay Manager, then New (named
+  "DP-<callsign>") or an Existing package. A package's menu edits its
+  name and remarks, adds items, saves it, or deletes some of its
+  contents. Delete asks whether to leave the package's contents or
+  remove them from the map and the device. A content row extracts an
+  item the device no longer has, opens a file, shows a file's details
+  with its MD5, or removes the item from the package, the map, or
+  both. Quitting with unsaved packages asks whether to discard them.
+  Adding items by clicking on the map comes next (G4.5c, part 3);
+  sending, server download, the transfer log and lasso come with G5.
 - Data package building (G4.5c, part 1), as ATAK 5.5 does it: a package
   of map items (markers, routes, range and bearing lines) and files is
   written as a zip ATAK reads, kept in `tools/datapackage` and recorded

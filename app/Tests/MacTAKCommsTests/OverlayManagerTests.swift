@@ -324,4 +324,21 @@ final class OverlayManagerTests: XCTestCase {
         XCTAssertEqual(engine.visibility.count, 0)
         XCTAssertEqual(engine.deleted, [])
     }
+
+    // G4.5c2: HierarchyListUserMissionPackage, MissionPackageExportMarshal's filterItem
+    func testADataPackageSelectTakesOnlyWhatCanGoIntoAPackage() throws {
+        let c = try launch()
+        receive(c, marker("dp-hostile", at: here))
+        receive(c, marker("dp-machine", at: here).replacingOccurrences(of: "h-g-i-g-o", with: "m-g"))
+        let nodes = tree(c)
+        let hostile = try XCTUnwrap(node("dp-hostile", in: nodes))
+        let machine = try XCTUnwrap(node("dp-machine", in: nodes))
+        XCTAssertTrue(c.overlays.isPackageExportable(hostile))
+        XCTAssertFalse(c.overlays.isPackageExportable(machine), "how m-… is machine generated")
+        XCTAssertEqual(c.overlays.packageExport([hostile, machine, hostile]),
+                       DataPackageExport(uids: ["dp-hostile"]), "each once, the filtered ones left out")
+        let shown = c.overlays.packageExportTree(nodes)
+        XCTAssertNotNil(node("dp-hostile", in: shown))
+        XCTAssertNil(node("dp-machine", in: shown))
+    }
 }

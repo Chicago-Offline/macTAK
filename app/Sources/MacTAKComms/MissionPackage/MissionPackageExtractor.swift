@@ -58,6 +58,9 @@ public final class MissionPackageEnvironment: @unchecked Sendable {
     public var describeMapItem: (@Sendable (String) -> MapItemDescription?)?
     /// How many points a route has (MissionPackageManifest.estimateMapItemSize).
     public var routePoints: (@Sendable (String) -> Int?)?
+    /// A route's points' uids, whose attachments go with it
+    /// (MissionPackageMapOverlay.addMapItems); nil for anything but a route.
+    public var routePointUIDs: (@Sendable (String) -> [String]?)?
     /// URIContentManager.getHandler(file): what the app's content handler
     /// for a file says of it; nil when none handles it.
     public var fileContent: (@Sendable (URL) -> FileContentInfo?)?
@@ -260,6 +263,70 @@ enum MissionPackageExtractor {
             i += 1
         }
         return nil
+    }
+
+    /// ExtractFile (G4.5c2): one file content written back to its local
+    /// path, from the package's entry for it; false when the package, the
+    /// local path or the entry is missing, or the write fails.
+    public static func extractFile(_ manifest: MissionPackageManifest, from zipFile: URL,
+                                   content: MissionPackageContent) -> Bool {
+        guard MissionPackageExtractorFactory.isFile(zipFile) else {
+            NSLog("MissionPackageExtractor: Package does not exist: \(zipFile.path)")
+            return false
+        }
+        guard let path = content.parameters[MissionPackageContent.parameterLocalPath], !path.isEmpty else {
+            NSLog("MissionPackageExtractor: Package content invalid local path for content: \(content.manifestUid)")
+            return false
+        }
+        guard let zip = ImportResolver.zipArchive(zipFile),
+              let entry = zip.entry(named: manifest.zipPath(content.manifestUid)) else {
+            NSLog("MissionPackageExtractor: Package does not contain File: \(content.manifestUid)")
+            return false
+        }
+        do {
+            try unzip(entry, from: zip, to: URL(fileURLWithPath: path))
+            return true
+        } catch {
+            NSLog("MissionPackageExtractor: Failed to extract file: \(path)")
+            return false
+        }
+    }
+
+    /// ExtractCoT (G4.5c2): a map item content's event text from the
+    /// package, imported first when `broadcast` is set (handleCoT); nil when
+    /// the package, the content's uid or its entry is missing, or the entry
+    /// is empty. With no manifest the entry is looked up by its bare name.
+    public static func extractCoT(_ zipFile: URL, manifest: MissionPackageManifest?,
+                                  content: MissionPackageContent, broadcast: Bool,
+                                  env: MissionPackageEnvironment) -> String? {
+        guard MissionPackageExtractorFactory.isFile(zipFile) else {
+            NSLog("MissionPackageExtractor: Package does not exist: \(zipFile.path)")
+            return nil
+        }
+        guard content.isValid else {
+            NSLog("MissionPackageExtractor: Package content invalid for zip: \(zipFile.path)")
+            return nil
+        }
+        guard let uid = content.parameters[MissionPackageContent.parameterUID], !uid.isEmpty else {
+            NSLog("MissionPackageExtractor: Package content invalid UID for content: \(content.manifestUid)")
+            return nil
+        }
+        let name = manifest.map { $0.zipPath(content.manifestUid) } ?? content.manifestUid
+        guard let zip = ImportResolver.zipArchive(zipFile), let entry = zip.entry(named: name) else {
+            NSLog("MissionPackageExtractor: Package does not contain CoT UID: \(uid)")
+            return nil
+        }
+        guard let data = try? zip.contents(of: entry, limit: MissionPackageExtractorFactory.entryLimit) else {
+            NSLog("MissionPackageExtractor: Failed to extract CoT with UID: \(uid)")
+            return nil
+        }
+        let event = String(decoding: data, as: UTF8.self)
+        guard !event.isEmpty else {
+            NSLog("MissionPackageExtractor: Failed to unzip CoT with UID: \(uid)")
+            return nil
+        }
+        if broadcast { _ = handleCoT(event, env: env) }
+        return event
     }
 
     /// UnzipFile: the entry written to `file`, its directories made; one

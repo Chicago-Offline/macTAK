@@ -310,6 +310,13 @@ public final class FileOverlays: ObservableObject {
         return Self.parseRoots(flat).filter { $0.type == type }.map(\.row)
     }
 
+    /// FeatureDataStoreMapOverlay.ListItem.getChildFiles: the source's
+    /// files, each once (G4.5c2's data package export).
+    public func paths(ofType type: String) -> [String] {
+        var seen = Set<String>()
+        return rows(ofType: type).map(\.path).filter { seen.insert($0).inserted }
+    }
+
     /// FeatureSetHierarchyListItem.setVisible.
     public func setVisible(_ row: FileOverlayRow, _ visible: Bool) {
         engine?.setOverlayVisible(path: row.path, trail: row.trail, visible: visible)

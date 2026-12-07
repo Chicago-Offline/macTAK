@@ -16,8 +16,8 @@
 // - a file written there that the store already knows is left alone;
 //   otherwise it is added, with this client's callsign and its name
 //   without the extension, and handed on. A file deleted there leaves the
-//   store and is handed on as removed, which today does nothing (5.5
-//   updates the Data Packages list, G4.5c);
+//   store and is handed on as removed: the Data Packages list forgets it
+//   (G4.5c2, uiRemove);
 // - fileUpdateCallback ignores anything under transfer/. A package with a
 //   valid manifest is extracted; any other zip is extracted only when it
 //   sits in tools/datapackage itself and the non-strict resolver would
@@ -29,8 +29,8 @@
 //   Package: <path>".
 //   Then, by the manifest's instructions: ImportDelete deletes the
 //   package; ImportNoDelete keeps the extracted manifest in the store and
-//   logs "Data Package imported from SD card: <path>". 5.5 then lists it
-//   under Data Packages, which comes with G4.5c. NoImport… does neither.
+//   logs "Data Package imported from SD card: <path>", then lists it under
+//   Data Packages (G4.5c2, uiAdd). NoImport… does neither.
 //
 // Not as 5.5: Android's FileObserver hears each write as it closes. Here a
 // dispatch source on the directory wakes a scan, and a new or changed file
@@ -55,6 +55,12 @@ public final class MissionPackageFileIO: ImportListener, @unchecked Sendable {
     /// Called when an extraction has finished, with the package and
     /// whether it worked; for the tests and the Data Packages list.
     public var extracted: (@Sendable (URL, Bool) -> Void)?
+    /// MissionPackageReceiver.add (uiAdd): an extracted package kept
+    /// (ImportNoDelete), with who it came from, for the Data Packages list
+    /// (G4.5c2).
+    public var listed: (@Sendable (MissionPackageManifest, String?) -> Void)?
+    /// uiRemove: a package file gone from tools/datapackage (G4.5c2).
+    public var removedPackage: (@Sendable (URL) -> Void)?
 
     private let queue = DispatchQueue(label: "mactak.datapackage.watcher")
     private var source: DispatchSourceFileSystemObject?
@@ -217,7 +223,10 @@ public final class MissionPackageFileIO: ImportListener, @unchecked Sendable {
             NSLog("MissionPackageFileIO: ignoring transfer file: \(file.lastPathComponent)")
             return
         }
-        guard op == .add else { return }
+        guard op == .add else {
+            removedPackage?(file)
+            return
+        }
         // only process VALID fully formed mission packages
         if MissionPackageExtractorFactory.manifest(file) == nil {
             NSLog("MissionPackageFileIO: encountered a zip file that is not a datapackage: \(file.lastPathComponent)")
@@ -281,6 +290,7 @@ struct ExtractMissionPackageTask: Sendable {
                 .intValue ?? 0
             env.files.insertLog(.import, name: manifest.name ?? "",
                                 description: "Data Package imported from SD card: \(manifest.path)", size: size)
+            io.listed?(manifest, env.files.fileInfo(for: packageFile)?.userName)
         case .noImportDelete, .noImportNoDelete:
             break
         }

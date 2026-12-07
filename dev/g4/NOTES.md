@@ -2045,6 +2045,62 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
   - without the rebase after a save, 2 tests fail (the package stays modified);
   - without the manifest's named content, the removal test fails.
 
+## #334 as built (`g4/elevation-sources`)
+
+**The fault:** with the bundle's 3DEP GeoTIFF (`sf-3dep-13.tif`) and a
+user's DTED both attached, the NAIP square drew walls and wedges along its
+edges and patches of coarser imagery. It depended on the view, appeared
+when DTED loaded while the app ran, and logged no GL errors. Found during
+G4.5c2's hand check.
+
+**The cause:** macTAK never set the terrain renderer's elevation, so the
+engine used its default (`ElMgrTerrainRenderService.cpp`,
+`createDefaultElevationSource`): one CLOD over every attached source, where
+each terrain tile takes the data that best fits its own level of detail.
+Measured with the fixtures (the same plane; the GeoTIFF read as ellipsoid
+heights, so ~34 m above the DTED's): straight down on 37.79N 122.45W, the
+mesh was at 549.9 m at 5 m a pixel (the GeoTIFF) and at 513.9 m at 150 m a
+pixel (the DTED). Neighbouring tiles at different levels took different
+sources, and the skirts filled the steps with the imagery's edge.
+
+**5.5:** `ElevationSourcesHandler.refresh` hands the renderer
+(`ElevationSourceControl.setElevationSource`) a cascade of every attached
+source, in the Elevation layer's z-order, grouped by name, each group
+wrapped by `RenderSource` (CLOD and resolution constraints, plus the
+low-res path for DTED). In a cascade the first source with data wins, so a
+tile takes its heights from one source at every level.
+
+**Ported** (`mactak.render.ElevationSourcesHandler`):
+
+- `refresh` and `RenderSource` as 5.5 has them;
+- the z-order is `ElevationSourceDataStore`'s with nothing saved:
+  `SourceTraits` (DSM, tiles, DTED, SRTM, then the rest; then finest
+  resolution; then name), each name at its first place;
+- started once the view is up, in `WindowApp` (the app) and `RenderSmoke`;
+  refreshed on every attach and detach (`OnSourcesChangedListener`, as the
+  data store's content-changed event in 5.5); stopped
+  (`setElevationSource(null)`) before the view stops and the sources
+  detach, as `onDestroyImpl` does (G2 trap #73).
+
+**Not ported, for want of an Elevation Manager:** a saved z-order, hidden
+sources, and the terrain cache (`elmgr.terrain-cache.dir` unset, so the
+CLODs cache nothing, as before).
+
+**What it means:** the bundle's GeoTIFF is "the rest", so DTED comes first.
+Where DTED has data the terrain is DTED's 90 m, not the bundle's 10 m, as in
+5.5 with no order saved. Height queries (`ElevationManager.getElevation`)
+still take the finest data, so inside the square a height reads 3DEP's
+while the mesh is DTED's, as in 5.5.
+
+**Gate:** `dted.sh`'s `mixed-near` and `mixed-far` legs: the cell at start
+and `sf-dem.tif` by `--elevation`, straight down at 5 m and 150 m a pixel.
+The new `--expect-terrain-height 550,msl` must find the mesh at the cell's
+height both times. On main, `mixed-near` fails (549.9 m, want 517.7 m).
+A/B: without the `setElevationSource` call it fails the same way. The
+`live` leg still passes, so a cell added while running still rebuilds the
+terrain through the cascade's listeners. `elevation.sh`, the other render
+checks and the G2 exit run pass.
+
 ## Traps
 
 - **1 — one feature renderer deleted another's still-mapped buffers**

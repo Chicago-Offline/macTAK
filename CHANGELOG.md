@@ -329,6 +329,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- With the bundle's 3DEP terrain and DTED in the ATAK directory's `DTED/`
+  both loaded, the map drew walls and wedges of imagery along the square's
+  edges and patches of coarser imagery, depending on the view (#334). The
+  engine's default terrain mixed the two by level of detail, 3DEP near and
+  DTED far, and the height steps between the tiles showed. The terrain
+  now takes its elevation as ATAK 5.5's `ElevationSourcesHandler` sets it:
+  every source in 5.5's default order, joined in one cascade where the first
+  source with data wins. That order puts DTED before a GeoTIFF, so where
+  DTED has data the terrain is DTED's, as in 5.5 with no Elevation Manager
+  order saved; height queries still take the finest data. `dted.sh` checks
+  the terrain at two zooms with both loaded.
 - CI's `feature-details` render check failed now and then (main at
   bdb28c4, #330's first run): on a slow runner its clicks ran before the
   map's feature layers had settled, so a store not drawn yet found

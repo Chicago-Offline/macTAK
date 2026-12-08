@@ -2045,6 +2045,67 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
   - without the rebase after a save, 2 tests fail (the package stays modified);
   - without the manifest's named content, the removal test fails.
 
+## #334 as built (`g4/elevation-sources`)
+
+**The fault:** with the bundle's 3DEP GeoTIFF (`sf-3dep-13.tif`) and a
+user's DTED both attached, the NAIP square drew walls and wedges along its
+edges and patches of coarser imagery. It depended on the view, appeared
+when DTED loaded while the app ran, and logged no GL errors. Found during
+G4.5c2's hand check.
+
+**The cause:** macTAK never set the terrain renderer's elevation, so the
+engine used its default (`ElMgrTerrainRenderService.cpp`,
+`createDefaultElevationSource`): one CLOD over every attached source, where
+each terrain tile takes the data that best fits its own level of detail.
+Measured with the fixtures (the same plane; the GeoTIFF read as ellipsoid
+heights, so ~34 m above the DTED's): straight down on 37.79N 122.45W, the
+mesh was at 549.9 m at 5 m a pixel (the GeoTIFF) and at 513.9 m at 150 m a
+pixel (the DTED). Neighbouring tiles at different levels took different
+sources, and the skirts filled the steps with the imagery's edge.
+
+**5.5:** `ElevationSourcesHandler.refresh` hands the renderer
+(`ElevationSourceControl.setElevationSource`) a cascade of every attached
+source, in the Elevation layer's z-order, grouped by name, each group
+wrapped by `RenderSource` (CLOD and resolution constraints, plus the
+low-res path for DTED). In a cascade the first source with data wins, so a
+tile takes its heights from one source at every level.
+
+**Ported** (`mactak.render.ElevationSourcesHandler`):
+
+- `refresh` and `RenderSource` as 5.5 has them;
+- the z-order is `ElevationSourceDataStore`'s with nothing saved:
+  `SourceTraits` (DSM, tiles, DTED, SRTM, then the rest; then finest
+  resolution; then name), each name at its first place;
+- started once the view is up, in `WindowApp` (the app) and `RenderSmoke`;
+  refreshed on every attach and detach (`OnSourcesChangedListener`, as the
+  data store's content-changed event in 5.5); stopped
+  (`setElevationSource(null)`) before the view stops and the sources
+  detach, as `onDestroyImpl` does (G2 trap #73).
+
+**Not ported, for want of an Elevation Manager:** a saved z-order, hidden
+sources, and the terrain cache (`elmgr.terrain-cache.dir` unset, so the
+CLODs cache nothing, as before).
+
+**What it means:** the bundle's GeoTIFF is "the rest", so DTED comes first.
+Where DTED has data the terrain is DTED's 90 m, not the bundle's 10 m, as in
+5.5 with no order saved. Height queries (`ElevationManager.getElevation`)
+still take the finest data, so inside the square a height reads 3DEP's
+while the mesh is DTED's, as in 5.5.
+
+**Gate:** `dted.sh`'s `mixed-near` and `mixed-far` legs: the cell at start
+and `sf-dem.tif` by `--elevation`, straight down at 5 m and 150 m a pixel.
+The new `--expect-terrain-height 550,msl` must find the mesh at the cell's
+height both times. On main, `mixed-near` fails (549.9 m, want 517.7 m).
+A/B: without the `setElevationSource` call it fails the same way. The
+`live` leg still passes, so a cell added while running still rebuilds the
+terrain through the cascade's listeners. On CI it failed once in two runs
+on this branch (the cell's height read right, the mesh stayed at 0 m),
+never on main and never locally (16 runs under load, and with a small
+heap); its log now says how many listeners the watcher's report reached,
+to tell whether the renderer was among them if it happens again. The
+handler's exit crash is trap 3. `elevation.sh`, the other render
+checks and the G2 exit run pass.
+
 ## Traps
 
 - **1 — one feature renderer deleted another's still-mapped buffers**
@@ -2083,3 +2144,16 @@ The app makes the store (`fileinfodb.sqlite` per suite) and the watcher, and sta
   for 1.5 s and 3 polls of 4 frames, and fails after 30 s. A/B with
   `--settle 0 --frames 1`: without the wait 7 checks fail; with it the
   gate passes, 5 runs in 5, settling after 120–128 more frames.
+- **3 — an elevation-manager listener aborted the JVM at exit**
+  (2026-12-07, #335). `ElevationSourcesHandler` is the first macTAK code
+  to register an `ElevationSourceManager.OnSourcesChangedListener`. The
+  JNI keeps its native forwarder in a static list
+  (`jelevationsourcemanager.cpp`, `listeners()`), and at process exit that
+  list's destructor runs `CallbackForwarder::~CallbackForwarder`, which
+  calls into a JVM that is already gone: SIGABRT, exit 134. Android never
+  runs those destructors; a macOS process does, on any `System.exit` that
+  skips the handler's `stop()`. `gdal-network.sh`'s hostile-VRT leg exits 1
+  on purpose before teardown, so it died with 134 instead: 4 runs in 4
+  locally, and on CI. Fix: the handler registers a JVM shutdown hook that
+  removes the listener (hooks run before the native destructors), and
+  `stop()` takes the hook away again. With it the test passes, 3 runs in 3.

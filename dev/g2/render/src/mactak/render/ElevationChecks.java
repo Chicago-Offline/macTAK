@@ -52,6 +52,51 @@ final class ElevationChecks {
     }
 
     /**
+     * {@code --expect-terrain-height M[,msl]} (#334): the terrain mesh under
+     * the centre must be at M metres, above sea level with {@code msl}. With
+     * two elevation sources the mesh follows the renderer's cascade (5.5's
+     * ElevationSourcesHandler: DTED before a GeoTIFF) while a height query
+     * takes the finest, so this checks the mesh against a known height, not
+     * against the query. The same expectation at two zooms proves the mesh
+     * takes its heights from one source at every level of detail.
+     */
+    record TerrainHeight(double metres, boolean aboveSeaLevel) {
+
+        static TerrainHeight parse(String spec) {
+            final String[] p = spec.split(",");
+            if (p.length > 2 || (p.length == 2 && !p[1].equals("msl")))
+                throw new IllegalArgumentException("want METRES[,msl], got " + spec);
+            return new TerrainHeight(Double.parseDouble(p[0]), p.length == 2);
+        }
+
+        /** Prints the comparison; returns whether it holds. */
+        boolean check(MapRenderer3 renderer, int w, int h) {
+            return compare(renderer, w, h, true);
+        }
+
+        /** {@link #check} without printing: the render loop polls it until the tiles land. */
+        boolean holds(MapRenderer3 renderer, int w, int h) {
+            return compare(renderer, w, h, false);
+        }
+
+        private boolean compare(MapRenderer3 renderer, int w, int h, boolean report) {
+            final PointD at = new PointD(w / 2d, h / 2d);
+            final GeoPoint hit = GeoPoint.createMutable();
+            final MapRenderer3.InverseResult result = renderer.inverse(at, hit, MapRenderer3.InverseMode.RayCast, 0,
+                    MapRenderer3.DisplayOrigin.UpperLeft);
+            final double want = aboveSeaLevel
+                    ? metres + ElevationManager.getGeoidHeight(hit.getLatitude(), hit.getLongitude()) : metres;
+            final boolean ok = result == MapRenderer3.InverseResult.TerrainMesh
+                    && Math.abs(hit.getAltitude() - want) <= TERRAIN_TOLERANCE_M;
+            if (report)
+                System.out.printf(Locale.US, "render-smoke: terrain mesh at (%.5f, %.5f): %s at %.2f m, want %.2f m (%s): %s%n",
+                        hit.getLatitude(), hit.getLongitude(), result, hit.getAltitude(), want,
+                        aboveSeaLevel ? "MSL + geoid" : "ellipsoid", ok ? "ok" : "FAIL");
+            return ok;
+        }
+    }
+
+    /**
      * Ray-cast from the centre and from points a quarter of the height above
      * and below it: each must hit the terrain mesh at the engine's height for
      * that point. Prints each; returns whether all hold.

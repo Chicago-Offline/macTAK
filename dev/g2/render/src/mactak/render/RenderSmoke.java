@@ -126,6 +126,10 @@ public final class RenderSmoke {
       + "                details (G4.2c2: \"render-smoke: hit\" and \"render-smoke: html\"; repeatable)\n"
       + "  --metadata-entry FILE URL  print what a feature of FILE's Metadata tab gets for URL\n"
       + "                (G4.2c2, 5.5's shouldInterceptRequest; repeatable)\n"
+      + "  --expect-terrain-height M[,msl]  the terrain mesh under the centre must be at M metres\n"
+      + "                (+/-" + ElevationChecks.TERRAIN_TOLERANCE_M + "; msl: above sea level, as DTED), in place of\n"
+      + "                the rays' check against the finest height: with two elevation sources the\n"
+      + "                mesh follows the renderer's cascade, not the finest (#334)\n"
       + "  --expect-terrain  with --atak-dir, the terrain must be drawn under the rays, as\n"
       + "                with --elevation (G4.4a: the ATAK directory's DTED/)\n"
       + "  --add-dted FILE REL  with --atak-dir, copy FILE to DTED/REL once the map has settled,\n"
@@ -219,6 +223,7 @@ public final class RenderSmoke {
         final java.util.List<RunExpectation> hiddenRuns = new java.util.ArrayList<>();
         String atakDir = null;
         boolean expectTerrain = false;
+        ElevationChecks.TerrainHeight terrainHeight = null;
         final java.util.List<String[]> dtedAdds = new java.util.ArrayList<>();
         final java.util.List<String> overlayAdds = new java.util.ArrayList<>();
         final java.util.List<File> overlayRemoves = new java.util.ArrayList<>();
@@ -276,6 +281,7 @@ public final class RenderSmoke {
                     case "--expect-hidden-run": hiddenRuns.add(RunExpectation.parse(args[++i])); break;
                     case "--atak-dir": atakDir = args[++i]; break;
                     case "--expect-terrain": expectTerrain = true; break;
+                    case "--expect-terrain-height": terrainHeight = ElevationChecks.TerrainHeight.parse(args[++i]); break;
                     case "--add-dted": dtedAdds.add(new String[] {args[++i], args[++i]}); break;
                     case "--add-overlay": overlayAdds.add(args[++i]); break;
                     case "--remove-overlay": overlayRemoves.add(new File(args[++i])); break;
@@ -439,6 +445,9 @@ public final class RenderSmoke {
         GLMapView view = new GLMapView(ctx, globe, 0, 0, w, h);
         ctx.setGLMapView(view);
         view.start();
+        // #334: the terrain's elevation as 5.5 sets it, one cascade in z-order
+        final ElevationSourcesHandler elevationHandler =
+                ElevationSourcesHandler.start(view.getControl(com.atakmap.map.layer.control.ElevationSourceControl.class));
 
         // --basemap: MBTiles through the raster stack (TilesetLayerInfoSpi -> MBTilesTileReader ->
         // BitmapFactory -> texture). Added first so it draws beneath the vector layers.
@@ -673,7 +682,8 @@ public final class RenderSmoke {
                 if (rendered % 4 == 0)      // poll: has the async content landed?
                     contentSeen = NativeEgl.readPixels(px) && countNonClear(px, w, h)
                             >= ContentGate.requiredPixels(w, h, !layers.isEmpty() || hasOverlays, !basemaps.isEmpty())
-                            && (!terrainExpected || ElevationChecks.terrainUnderRays(view, w, h))
+                            && (terrainHeight != null ? terrainHeight.holds(view, w, h)
+                                    : !terrainExpected || ElevationChecks.terrainUnderRays(view, w, h))
                             && (dtedAdds.isEmpty() || atakDted.changes() > 0);
                 try { Thread.sleep(16); } catch (InterruptedException e) { break; }
             }
@@ -722,10 +732,12 @@ public final class RenderSmoke {
         boolean heightsHold = true;
         for (ElevationChecks.Height e : heights)
             heightsHold &= e.check();
-        final boolean terrainHolds = !terrainExpected || ElevationChecks.terrainDrawn(view, w, h);
+        final boolean terrainHolds = terrainHeight != null ? terrainHeight.check(view, w, h)
+                : !terrainExpected || ElevationChecks.terrainDrawn(view, w, h);
         final boolean dtedReported = dtedAdds.isEmpty() || atakDted.changes() > 0;
         if (atakDted != null)
-            System.out.println("render-smoke: DTED watcher reported " + atakDted.changes() + " change(s)");
+            System.out.println("render-smoke: DTED watcher reported " + atakDted.changes() + " change(s)"
+                    + (atakDted.changes() > 0 ? " to " + atakDted.listenersReached() + " listener(s)" : ""));
 
         // --hide: the items leave the map, then come back as they were
         boolean hideHolds = true;
@@ -801,6 +813,7 @@ public final class RenderSmoke {
             } catch (IOException e) { System.err.println("render-smoke: image write failed: " + e); }
         }
 
+        if (elevationHandler != null) elevationHandler.stop();
         view.stop();
         view.release();
         globe.dispose();
@@ -849,7 +862,9 @@ public final class RenderSmoke {
         if (!dtedReported)
             System.err.println("render-smoke: FAIL: the DTED watcher never reported the added cells (--add-dted)");
         if (!terrainHolds)
-            System.err.println("render-smoke: FAIL: the terrain renderer did not draw the elevation (ray casts missed the terrain mesh)");
+            System.err.println(terrainHeight != null
+                    ? "render-smoke: FAIL: the terrain mesh isn't at the expected height (--expect-terrain-height)"
+                    : "render-smoke: FAIL: the terrain renderer did not draw the elevation (ray casts missed the terrain mesh)");
         System.out.println(pass ? "render-smoke: PASS" : "render-smoke: FAIL");
         System.exit(pass ? 0 : 1);
     }

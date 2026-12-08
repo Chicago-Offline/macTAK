@@ -44,6 +44,7 @@ final class AtakDted implements AutoCloseable {
     private final ContentChangedDispatcher content = new ContentChangedDispatcher(DIRECTORY);
     private final Dt2FileWatcher watcher;
     private volatile int changes;
+    private volatile int listenersReached;
 
     AtakDted(File atakDir) {
         final File dir = new File(atakDir, DIRECTORY);
@@ -53,7 +54,7 @@ final class AtakDted implements AutoCloseable {
         watcher = new Dt2FileWatcher(Collections.singletonList(dir));
         watcher.addListener(() -> {
             changes++;
-            content.contentChanged();
+            listenersReached = content.contentChanged();
         });
         // no reason this thread needs to run at anything higher than min priority
         watcher.setPriority(Thread.MIN_PRIORITY);
@@ -66,6 +67,11 @@ final class AtakDted implements AutoCloseable {
     /** How many times the watcher has reported the cells changed. */
     int changes() {
         return changes;
+    }
+
+    /** How many listeners the last report reached: the terrain renderer's among them once it reads DTED. */
+    int listenersReached() {
+        return listenersReached;
     }
 
     @Override
@@ -109,9 +115,10 @@ final class AtakDted implements AutoCloseable {
             listeners.remove(l);
         }
 
-        synchronized void contentChanged() {
+        synchronized int contentChanged() {
             for (OnContentChangedListener l : listeners)
                 l.onContentChanged(this);
+            return listeners.size();
         }
     }
 }

@@ -133,6 +133,7 @@ public final class WindowApp {
             new java.util.ArrayList<>();
     /** G4.4a: the ATAK directory's DTED/, as 5.5's ElevationMapComponent serves it. */
     private static AtakDted atakDted;
+    private static ElevationSourcesHandler elevationHandler;
     private static EglRenderContext ctx;
     /** NativeEgl.init succeeded: teardown must destroy EGL even when it
      *  failed before the render context existed (G2.5 #7). */
@@ -735,6 +736,9 @@ public final class WindowApp {
             view = new GLMapView(ctx, globe, 0, 0, w, h);
             ctx.setGLMapView(view);
             view.start();
+            // #334: the terrain's elevation as 5.5 sets it, one cascade in z-order
+            elevationHandler = ElevationSourcesHandler.start(
+                    view.getControl(com.atakmap.map.layer.control.ElevationSourceControl.class));
             bridge = new InputBridge(view, ctx);
 
             // --basemap: MBTiles through the raster stack (TilesetLayerInfoSpi ->
@@ -1470,6 +1474,10 @@ public final class WindowApp {
         markers = null;
         scene = null;
         if (view != null) {
+            if (elevationHandler != null) {
+                elevationHandler.stop();
+                elevationHandler = null;
+            }
             view.stop();
             view.release();
             view = null;

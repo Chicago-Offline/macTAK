@@ -329,6 +329,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An option-drag held upward tilted the camera past the horizon, and the
+  map's imagery disappeared and did not come back on tilting down (#336).
+  The drag now stops at ATAK 5.5's tilt limits (`MapView`'s 0 and 75
+  degrees, or 89 with the perspective camera), and a tilt toward the
+  horizon stops at a camera collision, as 5.5's `MapTouchController` does.
+  `input-bridge.sh` checks that a drag past the horizon stops at the limit
+  and that dragging back down brings the ground back.
 - With the bundle's 3DEP terrain and DTED in the ATAK directory's `DTED/`
   both loaded, the map drew walls and wedges of imagery along the square's
   edges and patches of coarser imagery, depending on the view (#334). The

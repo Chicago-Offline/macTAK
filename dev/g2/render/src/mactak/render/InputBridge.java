@@ -121,14 +121,33 @@ final class InputBridge {
             CameraController.Programmatic.rotateTo(renderer, sm.camera.azimuth + degrees, false);
     }
 
+    /**
+     * 5.5's MapTouchController.onScale tilt: the step is clamped to
+     * MapView's min and max tilt (0 and 89 degrees), so the camera never
+     * tilts past the horizon (#336), and a tilt toward the horizon aborts
+     * on a collision rather than moving the focus.
+     */
     private void tiltAt(float x, float y, double degrees) {
         final MapSceneModel sm = renderer.getMapSceneModel(false, MapRenderer3.DisplayOrigin.UpperLeft);
+        final double currentTilt = 90d + sm.camera.elevation;
+        final double maxTilt = GoTo.maxMapTilt(), minTilt = GoTo.MIN_MAP_TILT;
+        double tiltBy = 0d;
+        if ((degrees > 0d && maxTilt > currentTilt) || (degrees < 0d && minTilt < currentTilt)) {
+            final double absTilt = currentTilt + degrees;
+            double tilt = degrees;
+            if (maxTilt < absTilt) tilt = maxTilt - currentTilt;
+            if (minTilt > absTilt) tilt = minTilt - currentTilt;
+            tiltBy = tilt;
+        }
+        if (Double.compare(tiltBy, 0d) == 0) return;
+        final MapRenderer3.CameraCollision collide = tiltBy > 0d
+                ? MapRenderer3.CameraCollision.Abort
+                : MapRenderer3.CameraCollision.AdjustFocus;
         final GeoPoint focus = groundAt(x, y);
         if (focus != null)
-            CameraController.Interactive.tiltBy(renderer, degrees, focus, x, y,
-                    MapRenderer3.CameraCollision.AdjustFocus, false);
+            CameraController.Interactive.tiltBy(renderer, tiltBy, focus, x, y, collide, false);
         else
-            CameraController.Programmatic.tiltTo(renderer, degrees + 90d + sm.camera.elevation, false);
+            CameraController.Programmatic.tiltTo(renderer, currentTilt + tiltBy, false);
     }
 
     /** The ground under a surface pixel (upper-left origin), or null off the world. */

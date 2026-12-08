@@ -736,7 +736,8 @@ public final class RenderSmoke {
                 : !terrainExpected || ElevationChecks.terrainDrawn(view, w, h);
         final boolean dtedReported = dtedAdds.isEmpty() || atakDted.changes() > 0;
         if (atakDted != null)
-            System.out.println("render-smoke: DTED watcher reported " + atakDted.changes() + " change(s)");
+            System.out.println("render-smoke: DTED watcher reported " + atakDted.changes() + " change(s)"
+                    + (atakDted.changes() > 0 ? " to " + atakDted.listenersReached() + " listener(s)" : ""));
 
         // --hide: the items leave the map, then come back as they were
         boolean hideHolds = true;

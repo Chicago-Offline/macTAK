@@ -2098,7 +2098,12 @@ The new `--expect-terrain-height 550,msl` must find the mesh at the cell's
 height both times. On main, `mixed-near` fails (549.9 m, want 517.7 m).
 A/B: without the `setElevationSource` call it fails the same way. The
 `live` leg still passes, so a cell added while running still rebuilds the
-terrain through the cascade's listeners. `elevation.sh`, the other render
+terrain through the cascade's listeners. On CI it failed once in two runs
+on this branch (the cell's height read right, the mesh stayed at 0 m),
+never on main and never locally (16 runs under load, and with a small
+heap); its log now says how many listeners the watcher's report reached,
+to tell whether the renderer was among them if it happens again. The
+handler's exit crash is trap 3. `elevation.sh`, the other render
 checks and the G2 exit run pass.
 
 ## Traps
@@ -2139,3 +2144,16 @@ checks and the G2 exit run pass.
   for 1.5 s and 3 polls of 4 frames, and fails after 30 s. A/B with
   `--settle 0 --frames 1`: without the wait 7 checks fail; with it the
   gate passes, 5 runs in 5, settling after 120–128 more frames.
+- **3 — an elevation-manager listener aborted the JVM at exit**
+  (2026-12-07, #335). `ElevationSourcesHandler` is the first macTAK code
+  to register an `ElevationSourceManager.OnSourcesChangedListener`. The
+  JNI keeps its native forwarder in a static list
+  (`jelevationsourcemanager.cpp`, `listeners()`), and at process exit that
+  list's destructor runs `CallbackForwarder::~CallbackForwarder`, which
+  calls into a JVM that is already gone: SIGABRT, exit 134. Android never
+  runs those destructors; a macOS process does, on any `System.exit` that
+  skips the handler's `stop()`. `gdal-network.sh`'s hostile-VRT leg exits 1
+  on purpose before teardown, so it died with 134 instead: 4 runs in 4
+  locally, and on CI. Fix: the handler registers a JVM shutdown hook that
+  removes the listener (hooks run before the native destructors), and
+  `stop()` takes the hook away again. With it the test passes, 3 runs in 3.

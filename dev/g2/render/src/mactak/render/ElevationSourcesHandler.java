@@ -49,6 +49,14 @@ import java.util.Map;
 final class ElevationSourcesHandler implements ElevationSourceManager.OnSourcesChangedListener {
 
     private final ElevationSourceControl control;
+    /**
+     * Not 5.5's: removes the listener when the JVM exits without {@link #stop}.
+     * The engine keeps the listener's native forwarder in a static list, whose
+     * destructor runs at process exit and calls into a JVM already gone
+     * (SIGABRT in CallbackForwarder::~CallbackForwarder). Android never runs
+     * those destructors; a macOS process does, on every System.exit.
+     */
+    private final Thread exitHook = new Thread(this::removeListener, "elevation-sources-exit");
 
     private ElevationSourcesHandler(ElevationSourceControl control) {
         this.control = control;
@@ -59,14 +67,24 @@ final class ElevationSourcesHandler implements ElevationSourceManager.OnSourcesC
         if (control == null) return null;
         final ElevationSourcesHandler handler = new ElevationSourcesHandler(control);
         ElevationSourceManager.addOnSourcesChangedListener(handler);
+        Runtime.getRuntime().addShutdownHook(handler.exitHook);
         handler.refresh();
         return handler;
     }
 
     /** 5.5's onDestroyImpl: the renderer back on its default, before the sources are detached. */
     void stop() {
-        ElevationSourceManager.removeOnSourcesChangedListener(this);
+        try {
+            Runtime.getRuntime().removeShutdownHook(exitHook);
+        } catch (IllegalStateException shuttingDown) {
+            // the hook is running or has run: it removes the listener
+        }
+        removeListener();
         control.setElevationSource(null);
+    }
+
+    private void removeListener() {
+        ElevationSourceManager.removeOnSourcesChangedListener(this);
     }
 
     @Override

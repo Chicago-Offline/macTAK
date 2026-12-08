@@ -2106,6 +2106,30 @@ to tell whether the renderer was among them if it happens again. The
 handler's exit crash is trap 3. `elevation.sh`, the other render
 checks and the G2 exit run pass.
 
+## #336 as built (`g4/tilt-limit`)
+
+**The fault:** holding an option-drag upward tilted the camera past the
+horizon; the imagery disappeared and did not come back on tilting back
+down. Found by hand on main (430fef0).
+
+**The cause:** `InputBridge.tiltAt` passed every step to the engine with
+no limit. 5.5's `MapTouchController.onScale` clamps each tilt step to
+`MapView.getMinMapTilt()` (0) and `getMaxMapTilt()` (75 degrees, or 89
+with the perspective camera), and tilts toward the horizon with
+`CameraCollision.Abort`, away from it with `AdjustFocus`.
+
+**The fix:** `tiltAt` is that code: the same clamp and the same collision
+choice. `GoTo.maxMapTilt()` (already 5.5's `getMaxMapTilt`) is shared, with
+`GoTo.MIN_MAP_TILT` for `getMinMapTilt`. With the tilt held below the
+horizon, the state where the imagery went is unreachable, as in 5.5; why
+the imagery did not come back from past the horizon is not looked into,
+since 5.5 never gets there.
+
+**Gate:** `input-bridge.sh`'s new check: 150 one-degree option-drag steps
+up must stop at 5.5's maximum, and the same steps down must bring the tilt
+back to 0 with ground under the centre. On main it fails (the camera ends
+at 150 degrees); with the fix it stops at 75.
+
 ## Traps
 
 - **1 — one feature renderer deleted another's still-mapped buffers**

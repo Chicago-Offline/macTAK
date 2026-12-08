@@ -459,8 +459,11 @@ final class GoTo {
         return tMapSceneModel.forward(g, (PointF) null);
     }
 
+    /** MapView.getMinMapTilt(). */
+    static final double MIN_MAP_TILT = 0d;
+
     /** MapView.getMaxMapTilt(). */
-    private static double maxMapTilt() {
+    static double maxMapTilt() {
         return MapSceneModel.isPerspectiveCameraEnabled() ? 89d : 75d;
     }
 

@@ -88,6 +88,7 @@ public final class InputBridgeSelfTest {
         rotateAboutPointer();
         optionDragTilts();
         optionDragTurns();
+        tiltStopsShortOfHorizonAndReturns();
 
         view.stop();
         view.release();
@@ -146,6 +147,28 @@ public final class InputBridgeSelfTest {
         final double got = tilt() - tilt0;
         check(Math.abs(got - want) <= DEG_TOLERANCE,
                 String.format("option-drag up %.0f px tilts toward the horizon by %.2f deg (want %.2f)", -dyPx, got, want));
+    }
+
+    /**
+     * #336: an option-drag held past the horizon stops at 5.5's maximum tilt
+     * (MapView.getMaxMapTilt: 75 deg, or 89 with the perspective camera), and dragging back down brings the ground back.
+     */
+    private static void tiltStopsShortOfHorizonAndReturns() {
+        reset();
+        final float c = SIZE / 2f;
+        final float stepPx = -8f;      // 1 deg per step at 2x
+        final int steps = 150;         // 150 deg up: well past the horizon
+        for (int i = 0; i < steps; i++)
+            apply(new InputBridge.Gesture(InputBridge.OPTION_DRAG, c, c, 0f, stepPx, 0d));
+        final double top = tilt(), max = GoTo.maxMapTilt();
+        check(Math.abs(top - max) <= DEG_TOLERANCE,
+                String.format("option-drag past the horizon stops at %.2f deg (5.5's max %.0f)", top, max));
+        for (int i = 0; i < steps; i++)
+            apply(new InputBridge.Gesture(InputBridge.OPTION_DRAG, c, c, 0f, -stepPx, 0d));
+        final double back = tilt();
+        check(back <= DEG_TOLERANCE && bridge.groundAt(c, c) != null,
+                String.format("option-drag back down returns to %.2f deg with the ground under the centre (%s)",
+                        back, bridge.groundAt(c, c) != null ? "ground" : "no ground"));
     }
 
     private static void optionDragTurns() {
